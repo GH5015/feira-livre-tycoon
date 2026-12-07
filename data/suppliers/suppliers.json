@@ -1,0 +1,81 @@
+[
+  {
+    "id": "tonhao",
+    "name": "Galpão do Seu Tonhão (CEASA)",
+    "kind": "central_atacadista",
+    "npc": "Seu Tonhão",
+    "visitable": true,
+    "open_from": 240,
+    "open_to": 660,
+    "delivery_fee": 1800,
+    "delivery_minutes": 90,
+    "reputation": 0.7,
+    "reliability": 0.9,
+    "description": "Atacadista veterano da CEASA. Variedade grande, qualidade média e preço de atacado. Aceita uma boa pechincha.",
+    "items": {
+      "banana": {"price_mult": 0.52, "quality": 0.7, "capacity": 30},
+      "laranja": {"price_mult": 0.5, "quality": 0.68, "capacity": 25},
+      "maca": {"price_mult": 0.58, "quality": 0.72, "capacity": 15},
+      "mamao": {"price_mult": 0.5, "quality": 0.66, "capacity": 20},
+      "abacaxi": {"price_mult": 0.52, "quality": 0.68, "capacity": 20},
+      "alface": {"price_mult": 0.45, "quality": 0.7, "capacity": 25},
+      "couve": {"price_mult": 0.45, "quality": 0.7, "capacity": 20},
+      "cheiro_verde": {"price_mult": 0.42, "quality": 0.72, "capacity": 25},
+      "rucula": {"price_mult": 0.48, "quality": 0.7, "capacity": 12},
+      "tomate": {"price_mult": 0.55, "quality": 0.68, "capacity": 30},
+      "batata": {"price_mult": 0.52, "quality": 0.68, "capacity": 30},
+      "cebola": {"price_mult": 0.5, "quality": 0.68, "capacity": 30},
+      "cenoura": {"price_mult": 0.5, "quality": 0.7, "capacity": 25},
+      "mandioca": {"price_mult": 0.5, "quality": 0.68, "capacity": 15},
+      "alho": {"price_mult": 0.55, "quality": 0.7, "capacity": 20},
+      "feijao": {"price_mult": 0.62, "quality": 0.7, "capacity": 20},
+      "farinha": {"price_mult": 0.58, "quality": 0.7, "capacity": 12},
+      "ovos": {"price_mult": 0.6, "quality": 0.7, "capacity": 20}
+    }
+  },
+  {
+    "id": "raizes",
+    "name": "Cooperativa Raízes do Vale",
+    "kind": "cooperativa",
+    "npc": "Dona Ivone",
+    "visitable": false,
+    "open_from": 300,
+    "open_to": 1080,
+    "delivery_fee": 2500,
+    "delivery_minutes": 120,
+    "reputation": 0.85,
+    "reliability": 0.8,
+    "description": "Cooperativa de agricultores familiares. Produtos frescos e de alta qualidade, mais caros. Entrega por frete.",
+    "items": {
+      "banana": {"price_mult": 0.62, "quality": 0.88, "capacity": 10},
+      "mamao": {"price_mult": 0.6, "quality": 0.88, "capacity": 8},
+      "alface": {"price_mult": 0.55, "quality": 0.93, "capacity": 15},
+      "couve": {"price_mult": 0.55, "quality": 0.93, "capacity": 12},
+      "cheiro_verde": {"price_mult": 0.52, "quality": 0.93, "capacity": 15},
+      "rucula": {"price_mult": 0.58, "quality": 0.93, "capacity": 10},
+      "tomate": {"price_mult": 0.66, "quality": 0.9, "capacity": 12},
+      "cenoura": {"price_mult": 0.6, "quality": 0.9, "capacity": 10},
+      "mandioca": {"price_mult": 0.58, "quality": 0.9, "capacity": 10},
+      "farinha": {"price_mult": 0.65, "quality": 0.9, "capacity": 8}
+    }
+  },
+  {
+    "id": "serra_azul",
+    "name": "Laticínios Serra Azul",
+    "kind": "industria",
+    "npc": "Sr. Otávio",
+    "visitable": false,
+    "open_from": 300,
+    "open_to": 1080,
+    "delivery_fee": 1500,
+    "delivery_minutes": 120,
+    "reputation": 0.8,
+    "reliability": 0.85,
+    "description": "Pequena indústria de laticínios da serra. Ovos, queijo frescal e doce de leite. Entrega por frete.",
+    "items": {
+      "ovos": {"price_mult": 0.62, "quality": 0.86, "capacity": 15},
+      "queijo": {"price_mult": 0.6, "quality": 0.88, "capacity": 8},
+      "doce_leite": {"price_mult": 0.55, "quality": 0.9, "capacity": 10}
+    }
+  }
+]

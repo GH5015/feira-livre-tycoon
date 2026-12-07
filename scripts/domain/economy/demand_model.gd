@@ -1,0 +1,149 @@
+class_name DemandModel
+extends RefCounted
+## Modelo de demanda e decisão de compra dos consumidores (TDD §13).
+## Funções puras sobre o estado da campanha — usadas tanto pelos clientes visíveis
+## quanto pela simulação agregada.
+
+
+## Fluxo relativo de clientes por horário: pico às 8h–10h e um repique na hora da xepa.
+static func flow_factor(minute: int, open_at: int, close_at: int) -> float:
+	if minute < open_at or minute >= close_at - 10:
+		return 0.0
+	var h := float(minute - open_at) / float(close_at - open_at)
+	return 0.45 + 1.0 * exp(-pow((h - 0.3) / 0.22, 2.0)) + 0.45 * exp(-pow((h - 0.9) / 0.07, 2.0))
+
+
+static func loyalty_of(c: Campaign, profile_id: String, business_id: String) -> float:
+	var l: Dictionary = c.loyalty.get(profile_id, {})
+	return float(l.get(business_id, 0.0))
+
+
+## Disposição a pagar (centavos, float) por uma unidade de uma oferta.
+static func willingness_to_pay(shopper: Dictionary, ref_price: int, quality: float, reputation: float, loyalty: float) -> float:
+	var sens: float = shopper["sens"]
+	var qd: float = shopper["qd"]
+	var qf := 0.7 + 0.6 * quality
+	var w := float(ref_price) * (1.0 + (1.0 - sens) * 0.55)
+	w *= lerpf(1.0, qf, qd)
+	w *= 1.0 + (reputation - 50.0) / 300.0 + loyalty * 0.12
+	return w
+
+
+## Avalia uma oferta de uma banca para um item da lista do cliente.
+## Retorna {ok, utility, wtp, price, quality, qty, haggle_price}.
+static func evaluate(c: Campaign, shopper: Dictionary, b: Business, product_id: String, queue_len: int = 0) -> Dictionary:
+	var offer := b.offer_for(product_id, c.now, c.xepa_discount())
+	if offer.is_empty():
+		return {"ok": false, "reason": "sem oferta"}
+	var p := c.catalog.get_product(product_id)
+	var ref := c.reference_price(product_id)
+	var quality: float = offer["quality"]
+	var price: int = offer["price"]
+	var qd: float = shopper["qd"]
+	# Exigência mínima de qualidade
+	if quality < qd * 0.62:
+		return {"ok": false, "reason": "qualidade baixa", "price": price, "quality": quality}
+	var loyalty := loyalty_of(c, shopper["profile_id"], b.id)
+	var wtp := willingness_to_pay(shopper, ref, quality, b.reputation, loyalty)
+	# Caçador de xepa só compra muito barato
+	if bool(shopper.get("xepa_hunter", false)) and price > ref * 0.8:
+		wtp = minf(wtp, ref * 0.8)
+	var utility := (wtp - float(price)) / float(maxi(ref, 1))
+	utility += loyalty * 0.3
+	if b.attraction_until > c.now:
+		utility += 0.2 if not b.has_upgrade("megafone") else 0.3
+	if b.has_upgrade("toldo"):
+		utility += 0.06
+	utility -= queue_len * 0.04
+	utility += float(shopper.get("noise", 0.0))
+	var ok := float(price) <= wtp
+	var ratio := wtp / float(maxi(price, 1))
+	var base_qty := float(shopper.get("qty_mult", 1.0)) * (1.0 + c.rng.randf() * 0.8)
+	var qty := int(round(base_qty * clampf(pow(ratio, p.elasticity), 0.5, 1.8)))
+	qty = clampi(qty, 1, offer["qty"])
+	var haggle_price := -1
+	if not ok and float(price) <= wtp * 1.22:
+		haggle_price = maxi(10, int(floor(wtp / 10.0)) * 10)
+	return {"ok": ok, "utility": utility, "wtp": wtp, "price": price, "quality": quality, "qty": qty, "haggle_price": haggle_price, "ref": ref}
+
+
+## Escolhe a melhor banca para um produto. Retorna {} se nenhuma for aceitável.
+static func best_stall(c: Campaign, shopper: Dictionary, product_id: String, queue_lengths: Dictionary = {}) -> Dictionary:
+	var best: Dictionary = {}
+	for b in c.active_businesses():
+		var ev := evaluate(c, shopper, b, product_id, int(queue_lengths.get(b.id, 0)))
+		if ev.is_empty() or not ev.has("utility"):
+			continue
+		# Ofertas negociáveis contam como candidatas, com utilidade reduzida
+		if not ev["ok"] and int(ev["haggle_price"]) < 0:
+			continue
+		var u: float = ev["utility"] - (0.0 if ev["ok"] else 0.15)
+		if best.is_empty() or u > float(best["utility"]):
+			best = ev.duplicate()
+			best["utility"] = u
+			best["business_id"] = b.id
+	return best
+
+
+## Gera a lista de compras de um indivíduo a partir do perfil.
+static func make_shopper(c: Campaign, profile: CustomerProfile, rng: RandomNumberGenerator) -> Dictionary:
+	var n := rng.randi_range(profile.items_min, profile.items_max)
+	var candidates: Array = []
+	var weights: Array = []
+	for p in c.catalog.all():
+		var pd: ProductDef = p
+		var w := float(profile.prefs.get(pd.category, 0.05)) * pd.demand
+		if profile.favorites.has(pd.id):
+			w *= 2.5
+		if c.weather.get("id", "") == "calor" and pd.category == "frutas":
+			w *= 1.4
+		candidates.append(pd.id)
+		weights.append(w)
+	var shopping_list: Array[String] = []
+	for i in range(n):
+		var total := 0.0
+		for w in weights:
+			total += float(w)
+		if total <= 0.0:
+			break
+		var r := rng.randf() * total
+		for j in range(candidates.size()):
+			r -= float(weights[j])
+			if r <= 0.0:
+				shopping_list.append(candidates[j])
+				weights[j] = 0.0
+				break
+	return {
+		"profile_id": profile.id,
+		"name": profile.name,
+		"archetype": profile.archetype,
+		"sens": clampf(profile.price_sensitivity + rng.randf_range(-0.1, 0.1), 0.0, 1.0),
+		"qd": clampf(profile.quality_demand + rng.randf_range(-0.1, 0.1), 0.0, 1.0),
+		"budget": rng.randi_range(profile.budget_min, profile.budget_max),
+		"spent": 0,
+		"list": shopping_list,
+		"done": [],
+		"qty_mult": profile.qty_mult,
+		"haggle_chance": profile.haggle_chance,
+		"xepa_hunter": profile.xepa_hunter,
+		"noise": rng.randf_range(-0.06, 0.06),
+	}
+
+
+## Sorteia um perfil considerando horário e clima.
+static func pick_profile(c: Campaign, rng: RandomNumberGenerator) -> CustomerProfile:
+	var m := c.minute_of_day()
+	var total := 0.0
+	var ws: Array = []
+	for p in c.profiles:
+		var w := p.weight
+		if m < p.hour_from or m > p.hour_to:
+			w *= 0.08
+		total += w
+		ws.append(w)
+	var r := rng.randf() * total
+	for i in range(c.profiles.size()):
+		r -= float(ws[i])
+		if r <= 0.0:
+			return c.profiles[i]
+	return c.profiles[0]

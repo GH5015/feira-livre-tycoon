@@ -1,0 +1,7 @@
+[
+  {"id": "ze_carlos", "name": "Zé Carlos", "role": "vendedor", "age": 52, "bio": "Trabalhou 20 anos na banca de peixe do Mercadão. Freguês nenhum escapa dele.", "atendimento": 0.75, "velocidade": 0.6, "confiabilidade": 0.92, "salary": 7000},
+  {"id": "bia", "name": "Bia", "role": "vendedor", "age": 23, "bio": "Rápida no troco e na balança. Às vezes chega atrasada.", "atendimento": 0.6, "velocidade": 0.92, "confiabilidade": 0.72, "salary": 6000},
+  {"id": "toninho", "name": "Toninho", "role": "ajudante", "age": 17, "bio": "Primeiro emprego. Barato, esforçado, ainda aprendendo.", "atendimento": 0.4, "velocidade": 0.55, "confiabilidade": 0.65, "salary": 3800},
+  {"id": "dona_rosa", "name": "Dona Rosa", "role": "vendedor", "age": 61, "bio": "Conhece metade do bairro pelo nome. Atendimento impecável, ritmo tranquilo.", "atendimento": 0.95, "velocidade": 0.45, "confiabilidade": 0.96, "salary": 8500},
+  {"id": "kaique", "name": "Kaique", "role": "ajudante", "age": 20, "bio": "Forte e ligeiro, mas falta bastante. Bom de pregão.", "atendimento": 0.5, "velocidade": 0.82, "confiabilidade": 0.55, "salary": 4500}
+]

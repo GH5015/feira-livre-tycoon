@@ -1,0 +1,80 @@
+extends SceneTree
+## Tira screenshots de momentos-chave (menu, mundo, painéis) para revisão visual.
+## Executar (com janela):  godot --path . -s res://tests/screenshot_tour.gd -- <pasta_saida>
+
+var main: Node
+var game: Node
+var step := 0
+var frames := 0
+var out_dir := "user://shots"
+
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() > 0:
+		out_dir = args[0]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	main = load("res://scenes/main/main.tscn").instantiate()
+	root.add_child(main)
+
+
+func shot(name: String) -> void:
+	var img := root.get_viewport().get_texture().get_image()
+	img.save_png("%s/%s.png" % [out_dir, name])
+	print("shot ", name)
+
+
+func _process(_delta: float) -> bool:
+	frames += 1
+	if game == null:
+		game = root.get_node_or_null("Game")
+		return false
+	match step:
+		0:
+			if frames == 20:
+				shot("01_menu")
+				main._new_game()
+			if frames == 40:
+				shot("02_intro")
+				main.ui._end_dialogue("")
+				step = 1
+				frames = 0
+		1:
+			if frames == 10:
+				for pid in ["tomate", "banana", "alface", "batata", "cebola", "laranja"]:
+					game.buy("tonhao", pid, 1, "carry")
+				main.world.player.global_position = main.world.player_stall().global_position + Vector2(0, 90)
+				BusinessService.unload_cart(game.campaign, "banca_cida")
+				game.flush()
+				game.campaign.now += 160   # 07:40
+				game.set_speed(2)
+			if frames == 400:
+				shot("03_feira")
+			if frames == 410:
+				main.ui.open_panel("stall", {})
+			if frames == 430:
+				shot("04_banca")
+				main.ui.close_panel()
+				main.ui.open_panel("finance", {})
+			if frames == 450:
+				shot("05_financas")
+				main.ui.close_panel()
+				main.ui.open_panel("market", {})
+			if frames == 470:
+				shot("06_mercado")
+				main.ui.close_panel()
+				main.world.camera.zoom = Vector2(0.5, 0.5)
+			if frames == 500:
+				shot("07_zoom")
+				main.world.camera.zoom = Vector2(1, 1)
+				main.world.player.global_position = Vector2(530, 380)
+				main.world.camera.reset_smoothing()
+			if frames == 530:
+				main.ui.open_panel("supplier", {"supplier_id": "tonhao", "in_person": true})
+			if frames == 550:
+				shot("08_ceasa_painel")
+				main.ui.close_panel()
+			if frames == 570:
+				shot("09_ceasa")
+				quit(0)
+	return false

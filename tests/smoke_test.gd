@@ -1,0 +1,103 @@
+extends SceneTree
+## Teste de fumaça da partida completa (cena, mundo, interface, clientes visíveis).
+## Executar:  godot --headless --fixed-fps 60 --path . -s res://tests/smoke_test.gd
+
+var main: Node
+var step := 0
+var frames := 0
+var errors: Array = []
+var sales := 0
+var haggles := 0
+var game: Node
+var bus: Node
+
+
+func _initialize() -> void:
+	main = load("res://scenes/main/main.tscn").instantiate()
+	root.add_child(main)
+
+
+func _process(_delta: float) -> bool:
+	frames += 1
+	if game == null:
+		game = root.get_node_or_null("Game")
+		bus = root.get_node_or_null("EventBus")
+		return false
+	match step:
+		0:
+			if frames > 5:
+				main._new_game()
+				var ui = main.ui
+				ui._end_dialogue("")
+				game.campaign.flags["talked_cida"] = true
+				bus.game_event.connect(func(t: String, d: Dictionary) -> void:
+					if t == "SALE_COMPLETED" and d["business_id"] == "banca_cida":
+						sales += 1)
+				bus.haggle_requested.connect(func(_r: Dictionary) -> void: haggles += 1)
+				for pid in ["tomate", "banana", "alface", "batata", "cebola"]:
+					var r: Dictionary = game.buy("tonhao", pid, 1, "carry")
+					if not r["ok"]:
+						errors.append("compra falhou: %s" % r["reason"])
+				game.buy("serra_azul", "ovos", 1, "frete")
+				main.world.player.global_position = main.world.player_stall().global_position + Vector2(0, 80)
+				BusinessService.unload_cart(game.campaign, "banca_cida")
+				game.flush()
+				for p in ["stall", "finance", "inventory", "employees", "suppliers", "market", "quests", "help"]:
+					ui.open_panel(p, {})
+					ui.current_panel.refresh()
+				ui.open_panel("supplier", {"supplier_id": "tonhao", "in_person": true})
+				ui.current_panel.refresh()
+				ui.close_panel()
+				game.set_speed(4)
+				step = 1
+		1:
+			# responde pechinchas automaticamente
+			var ui = main.ui
+			if not ui.haggle_current.is_empty():
+				ui._answer_haggle(randf() < 0.5)
+			if not ui.dialogue_current.is_empty():
+				ui._end_dialogue("recusou")
+			if game.campaign.minute_of_day() >= 790:
+				var rep: Dictionary = game.close_day()
+				print("Dia 1: faturamento %s | atendidos %d | perdidos %d | share %s | vendas %d | pechinchas %d | clientes na tela agora %d" % [
+					Money.fmt(int(rep["dre"]["faturamento"])), int(rep["served"]), int(rep["lost"]), Money.pct(float(rep["share"])), sales, haggles, main.world.customers.size()])
+				if int(rep["dre"]["faturamento"]) <= 0:
+					errors.append("nenhuma venda no dia 1")
+				var v := SaveRepository.verify(game.campaign)
+				if not v["ok"]:
+					errors.append(v["reason"])
+				ui.close_panel()
+				step = 2
+				frames = 0
+		2:
+			# dia 2 e 3: só simula (testa IA, eventos e diálogo do Augusto)
+			var ui = main.ui
+			if not ui.dialogue_current.is_empty():
+				ui._end_dialogue("recusou")
+			if not ui.haggle_current.is_empty():
+				ui._answer_haggle(true)
+			if game.campaign.minute_of_day() >= 790:
+				game.close_day()
+				ui.close_panel()
+				if game.campaign.day() >= 6:
+					step = 3
+		3:
+			print("Dia %d alcançado. Empresas: %s" % [game.campaign.day(), ", ".join(game.campaign.business_order)])
+			if not game.campaign.businesses.has("vertice"):
+				errors.append("Vértice não abriu")
+			var v := SaveRepository.verify(game.campaign)
+			if not v["ok"]:
+				errors.append(v["reason"])
+			game.save_campaign(true)
+			main._continue()
+			step = 4
+			frames = 0
+		4:
+			if frames > 10:
+				print("Recarregado no dia %d, %s" % [game.campaign.day(), Clock.hhmm(game.campaign.minute_of_day())])
+				print("ERROS: %s" % (str(errors) if not errors.is_empty() else "nenhum"))
+				quit(1 if not errors.is_empty() else 0)
+	if frames > 60 * 60 * 6:
+		print("TIMEOUT no passo %d" % step)
+		quit(2)
+	return false

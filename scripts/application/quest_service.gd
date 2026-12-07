@@ -1,0 +1,79 @@
+class_name QuestService
+extends RefCounted
+## Missões do Capítulo 1 — "A feira resiste".
+
+const QUESTS := {
+	"q_heranca": {"title": "A herança da Dona Cida", "desc": "Converse com Dona Cida na sua banca (aproxime-se e aperte E).", "next": ["q_ceasa"]},
+	"q_ceasa": {"title": "Madrugada na CEASA", "desc": "Vá ao Galpão do Seu Tonhão, a oeste, e compre ao menos 3 caixas de mercadoria. Ele fecha às 11h!", "next": ["q_montar"]},
+	"q_montar": {"title": "Montando a banca", "desc": "Volte à banca, descarregue o carrinho e deixe pelo menos 4 produtos expostos com preço.", "next": ["q_freguesia"]},
+	"q_freguesia": {"title": "Primeira freguesia", "desc": "Fature R$ 80,00 em vendas. Fique perto da banca para atender — e use o pregão (G)!", "next": ["q_fechar"]},
+	"q_fechar": {"title": "Fim de expediente", "desc": "Depois das 13h a feira fecha. Encerre o dia (botão no topo) e confira o relatório.", "next": ["q_ajudante", "q_divida", "q_share"]},
+	"q_ajudante": {"title": "Dando conta do recado", "desc": "Contrate um ajudante (tecla H) para atender quando você estiver na CEASA.", "next": []},
+	"q_divida": {"title": "A dívida da enchente", "desc": "Quite os R$ 2.000,00 com a Cooperativa de Crédito até o fim do dia 20 (tecla F).", "next": [], "main": true},
+	"q_share": {"title": "A feira resiste", "desc": "Feche um dia com 30% ou mais das vendas da feira.", "next": [], "main": true},
+}
+
+
+static func start(c: Campaign) -> void:
+	c.quests = {"active": ["q_heranca"], "done": []}
+
+
+static func is_done(c: Campaign, id: String) -> bool:
+	return (c.quests.get("done", []) as Array).has(id)
+
+
+static func is_active(c: Campaign, id: String) -> bool:
+	return (c.quests.get("active", []) as Array).has(id)
+
+
+static func _condition(c: Campaign, id: String) -> bool:
+	var b := c.player_business()
+	match id:
+		"q_heranca":
+			return bool(c.flags.get("talked_cida", false))
+		"q_ceasa":
+			return int(c.flags.get("packs_bought", 0)) >= 3
+		"q_montar":
+			var n := 0
+			for pid in b.display:
+				if b.inventory.qty(pid, "banca") > 0 and int(b.prices.get(pid, 0)) > 0:
+					n += 1
+			return n >= 4
+		"q_freguesia":
+			return b.ledger.balance("receita_vendas") >= 8000
+		"q_fechar":
+			return int(c.flags.get("days_closed", 0)) >= 1
+		"q_ajudante":
+			return not c.hired_by(b.id).is_empty()
+		"q_divida":
+			return b.ledger.balance("emprestimos") <= 0
+		"q_share":
+			return float(c.flags.get("best_share", 0.0)) >= float(c.cfg("victory_market_share", 0.3))
+	return false
+
+
+## Verifica e avança missões. Retorna lista de missões concluídas agora.
+static func check(c: Campaign) -> Array:
+	var completed: Array = []
+	var active: Array = c.quests.get("active", [])
+	var done: Array = c.quests.get("done", [])
+	var changed := true
+	while changed:
+		changed = false
+		for id in active.duplicate():
+			if _condition(c, id):
+				active.erase(id)
+				done.append(id)
+				completed.append(id)
+				for n in QUESTS[id]["next"]:
+					if not done.has(n) and not active.has(n):
+						active.append(n)
+				changed = true
+	c.quests["active"] = active
+	c.quests["done"] = done
+	for id in completed:
+		c.emit("QUEST_UPDATED", {"quest_id": id, "title": QUESTS[id]["title"]})
+	if is_done(c, "q_divida") and is_done(c, "q_share") and not bool(c.flags.get("chapter1_complete", false)):
+		c.flags["chapter1_complete"] = true
+		c.emit("STORY", {"id": "victory"})
+	return completed
