@@ -107,8 +107,16 @@ static func button(text: String, cb: Callable, min_w: float = 0.0) -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	if min_w > 0:
 		b.custom_minimum_size.x = min_w
+	b.pressed.connect(_click_sound)
 	b.pressed.connect(cb)
 	return b
+
+
+static func _click_sound() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var sfx := tree.root.get_node_or_null("Sfx") if tree else null
+	if sfx:
+		sfx.play("click")
 
 
 static func hbox(sep: int = 8) -> HBoxContainer:

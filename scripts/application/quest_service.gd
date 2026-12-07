@@ -11,7 +11,13 @@ const QUESTS := {
 	"q_ajudante": {"title": "Dando conta do recado", "desc": "Contrate um ajudante (tecla H) para atender quando você estiver na CEASA.", "next": []},
 	"q_divida": {"title": "A dívida da enchente", "desc": "Quite os R$ 2.000,00 com a Cooperativa de Crédito até o fim do dia 20 (tecla F).", "next": [], "main": true},
 	"q_share": {"title": "A feira resiste", "desc": "Feche um dia com 30% ou mais das vendas da feira.", "next": [], "main": true},
+	# Epílogo — liberado depois do Capítulo 1
+	"q_estrutura": {"title": "Banca de respeito", "desc": "Compre 4 melhorias para a banca (tecla B).", "next": [], "epilogue": true},
+	"q_patrimonio": {"title": "Pé-de-meia", "desc": "Chegue a R$ 3.000,00 de patrimônio líquido (caixa + estoque + equipamentos − dívidas).", "next": [], "epilogue": true},
+	"q_vertice": {"title": "Fora, Vértice!", "desc": "Venda mais que o Vértice Express e fique com 35% da feira por 3 dias seguidos. Eles vão desistir da Vila Esperança.", "next": [], "epilogue": true},
 }
+
+const EPILOGUE := ["q_estrutura", "q_patrimonio", "q_vertice"]
 
 
 static func start(c: Campaign) -> void:
@@ -49,6 +55,13 @@ static func _condition(c: Campaign, id: String) -> bool:
 			return b.ledger.balance("emprestimos") <= 0
 		"q_share":
 			return float(c.flags.get("best_share", 0.0)) >= float(c.cfg("victory_market_share", 0.3))
+		"q_estrutura":
+			return b.upgrades.size() >= 4
+		"q_patrimonio":
+			return int(b.ledger.balance_sheet()["patrimonio_liquido"]) >= 300000
+		"q_vertice":
+			var v := c.get_business("vertice")
+			return bool(c.flags.get("vertice_defeated", false)) or (v != null and not v.active)
 	return false
 
 
@@ -75,5 +88,18 @@ static func check(c: Campaign) -> Array:
 		c.emit("QUEST_UPDATED", {"quest_id": id, "title": QUESTS[id]["title"]})
 	if is_done(c, "q_divida") and is_done(c, "q_share") and not bool(c.flags.get("chapter1_complete", false)):
 		c.flags["chapter1_complete"] = true
+		c.flags["chapter1_day"] = c.day()
+		for id in EPILOGUE:
+			if not done.has(id) and not active.has(id):
+				active.append(id)
 		c.emit("STORY", {"id": "victory"})
+		return completed + check(c)
+	if bool(c.flags.get("chapter1_complete", false)) and not bool(c.flags.get("epilogue_complete", false)):
+		var all_done := true
+		for id in EPILOGUE:
+			all_done = all_done and done.has(id)
+		if all_done:
+			c.flags["epilogue_complete"] = true
+			c.flags["epilogue_day"] = c.day()
+			c.emit("STORY", {"id": "epilogue"})
 	return completed

@@ -168,8 +168,14 @@ func _build_hud() -> void:
 
 func _process(_delta: float) -> void:
 	if in_menu or Game.campaign == null:
+		Sfx.set_crowd(0.0)
 		return
 	_update_hud()
+	if world:
+		var crowd := 0.0
+		if Game.campaign.is_feira_open() and Game.time_scale() > 0.0:
+			crowd = 0.25 + float(world.customers.size()) / 28.0
+		Sfx.set_crowd(crowd)
 	if not haggle_current.is_empty():
 		var left := haggle_deadline - Time.get_ticks_msec() / 1000.0
 		(haggle_box.get_meta("timer") as ProgressBar).value = clampf(left / 9.0, 0.0, 1.0) * 100.0
@@ -464,6 +470,12 @@ func _on_game_event(type: String, data: Dictionary) -> void:
 		"DAY_STARTED":
 			_refresh_tracker()
 			_toast("Dia %d começou · %s · %s" % [int(data["day"]), c.date_label(), str((data["weather"] as Dictionary).get("name", ""))], "info")
+			var debt := c.player_business().ledger.balance("emprestimos")
+			var due := int(c.cfg("debt_due_day", 20))
+			var left := due - int(data["day"])
+			if debt > 0 and left in [5, 2, 0]:
+				var when := "HOJE é o último dia" if left == 0 else "Faltam %d dias" % left
+				_toast("%s para quitar a dívida com a Cooperativa (%s em aberto). Pague no painel F." % [when, Money.fmt(debt)], "warn")
 		"DELIVERY_ARRIVED":
 			_toast("Entrega na banca: %s" % data.get("text", ""), "ok")
 		"PRODUCT_EXPIRED":
@@ -488,6 +500,7 @@ func _on_game_event(type: String, data: Dictionary) -> void:
 			_toast("%s fechou as portas (%s)." % [data.get("name", ""), data.get("reason", "")], "story")
 		"STORY":
 			_story(str(data.get("id", "")))
+			_refresh_tracker()
 		"GAME_OVER":
 			_game_over(data)
 
@@ -520,8 +533,27 @@ func _story(id: String) -> void:
 				"pages": [
 					"Meu bem... você conseguiu! Dívida paga e a freguesia de volta. A Cooperativa mandou até um bolo!",
 					"O Augusto Valença saiu daqui bufando. Mas ele não desiste fácil — dizem que o Vértice vai atrás das outras feiras da região.",
-					"CAPÍTULO 1 CONCLUÍDO: A FEIRA RESISTE. Você pode continuar jogando livremente para crescer a banca.",
+					"CAPÍTULO 1 CONCLUÍDO: A FEIRA RESISTE. Continue jogando: há novos objetivos no quadro de missões (J).",
 				],
+				"on_choice": func(_ch: String) -> void: _show_summary("Capítulo 1 concluído — A feira resiste", "A dívida da enchente está paga e a Banca da Cida voltou a ser a alma da Vila Esperança."),
+			})
+		"vertice_leaves":
+			show_dialogue({
+				"speaker": "Seu Jorge",
+				"pages": [
+					"Vizinho, corre aqui! Os caminhões do Vértice vieram buscar o toldo e a balança digital. O Augusto mandou fechar a Vértice Express!",
+					"Disseram que \"a operação não atingiu as metas\". Metas! Freguês de feira não é meta, é vizinho. Hoje o café é por minha conta.",
+				],
+			})
+		"epilogue":
+			show_dialogue({
+				"speaker": "Dona Cida",
+				"pages": [
+					"Olha só pra essa banca... toldo, balança, freguesia fiel, dinheiro guardado. E o Vértice longe daqui. Seu avô ia ficar orgulhoso.",
+					"Mas escuta: o Augusto não desistiu do interior. Dizem que ele está comprando os pontos da Feira do Jardim Primavera, do outro lado do rio.",
+					"Quem sabe um dia você não monta a segunda banca por lá? Mas isso... isso é outra história.",
+				],
+				"on_choice": func(_ch: String) -> void: _show_summary("Epílogo concluído — Obrigado por jogar!", "Você completou todo o conteúdo do protótipo 0.1. A campanha continua aberta para jogo livre."),
 			})
 
 
@@ -530,6 +562,55 @@ func _on_augusto_choice(choice: String) -> void:
 		world.augusto.visible = false
 	if choice == "recusou":
 		show_dialogue({"speaker": "Augusto Valença", "pages": ["Como quiser. Nos vemos na feira — do outro lado do balcão."]})
+
+
+## Tela de resumo da campanha (vitória do capítulo / epílogo). A campanha continua.
+func _show_summary(title: String, subtitle: String) -> void:
+	var c := Game.campaign
+	var b := c.player_business()
+	close_panel()
+	Game.modal_lock += 1
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0, 0, 0, 0.55)
+	menu_layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_layer.add_child(center)
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(720, 0)
+	center.add_child(p)
+	var v := UIKit.vbox(12)
+	p.add_child(v)
+	v.add_child(UIKit.label(title, 30, UIKit.GREEN, true))
+	v.add_child(UIKit.wrap_label(subtitle, 18, UIKit.INK, 680))
+	v.add_child(UIKit.separator())
+	var bs := b.ledger.balance_sheet()
+	var rows := [
+		["Dias de feira", str(int(c.flags.get("days_closed", 0)))],
+		["Faturamento acumulado", Money.fmt(b.ledger.balance("receita_vendas"))],
+		["Clientes atendidos", str(int(b.stats.get("served", 0)))],
+		["Melhor participação na feira", Money.pct(float(c.flags.get("best_share", 0.0)), 0)],
+		["Patrimônio líquido", Money.fmt(int(bs["patrimonio_liquido"]))],
+		["Reputação", "%.0f / 100" % b.reputation],
+		["Melhorias compradas", "%d" % b.upgrades.size()],
+	]
+	var g := UIKit.grid(2, 40, 6)
+	for r in rows:
+		g.add_child(UIKit.label(r[0], 18, UIKit.WOOD_DARK, true))
+		g.add_child(UIKit.label(r[1], 18))
+	v.add_child(g)
+	var h := UIKit.hbox(12)
+	h.add_child(UIKit.button("Continuar jogando", func() -> void:
+		UIKit.clear(menu_layer)
+		Game.modal_lock = maxi(0, Game.modal_lock - 1)
+		Game.save_campaign(true), 260))
+	h.add_child(UIKit.button("Salvar e voltar ao menu", func() -> void:
+		UIKit.clear(menu_layer)
+		Game.modal_lock = maxi(0, Game.modal_lock - 1)
+		Game.save_campaign(true)
+		request_main_menu.emit(), 260))
+	v.add_child(h)
 
 
 func _game_over(data: Dictionary) -> void:
@@ -604,6 +685,9 @@ func show_main_menu() -> void:
 	cb.add_theme_font_size_override("font_size", 24)
 	cb.disabled = not Game.has_save()
 	bb.add_child(cb)
+	var ob := UIKit.button("Opções", func() -> void: _show_options(show_main_menu), 360)
+	ob.add_theme_font_size_override("font_size", 24)
+	bb.add_child(ob)
 	var qb := UIKit.button("Sair", func() -> void: get_tree().quit(), 360)
 	qb.add_theme_font_size_override("font_size", 24)
 	bb.add_child(qb)
@@ -652,11 +736,73 @@ func _toggle_pause_menu() -> void:
 	v.add_child(UIKit.button("Como jogar (F1)", func() -> void:
 		_close_pause_menu()
 		open_panel("help"), 320))
+	v.add_child(UIKit.button("Opções", func() -> void:
+		_close_pause_menu()
+		paused_menu = true
+		Game.modal_lock += 1
+		_show_options(func() -> void:
+			paused_menu = false
+			Game.modal_lock = maxi(0, Game.modal_lock - 1)
+			_toggle_pause_menu()), 320))
 	v.add_child(UIKit.button("Menu principal", func() -> void:
 		_close_pause_menu()
 		Game.save_campaign(true)
 		request_main_menu.emit(), 320))
 	v.add_child(UIKit.label("Ao voltar ao menu o jogo é salvo.", 14, UIKit.MUTED))
+
+
+## Tela de opções: volumes e modo de tela. `on_back` reconstrói a tela anterior.
+func _show_options(on_back: Callable) -> void:
+	UIKit.clear(menu_layer)
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color("#2b1d14") if in_menu else Color(0, 0, 0, 0.5)
+	menu_layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_layer.add_child(center)
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(560, 0)
+	center.add_child(p)
+	var v := UIKit.vbox(12)
+	p.add_child(v)
+	v.add_child(UIKit.label("Opções", 30, UIKit.WOOD_DARK, true))
+	for row in [["master", "Volume geral"], ["sfx", "Efeitos sonoros"], ["ambient", "Burburinho da feira"]]:
+		var key: String = row[0]
+		var h := UIKit.hbox(12)
+		var l := UIKit.label(row[1], 18, UIKit.INK)
+		l.custom_minimum_size.x = 220
+		h.add_child(l)
+		var sl := HSlider.new()
+		sl.min_value = 0.0
+		sl.max_value = 1.0
+		sl.step = 0.05
+		sl.value = float(Sfx.prefs[key])
+		sl.custom_minimum_size = Vector2(240, 28)
+		sl.focus_mode = Control.FOCUS_NONE
+		var pct := UIKit.label("%d%%" % int(sl.value * 100.0), 16, UIKit.MUTED)
+		sl.value_changed.connect(func(val: float) -> void:
+			pct.text = "%d%%" % int(val * 100.0)
+			Sfx.set_pref(key, val))
+		sl.drag_ended.connect(func(_c: bool) -> void: Sfx.play("coin"))
+		h.add_child(sl)
+		h.add_child(pct)
+		v.add_child(h)
+	var fh := UIKit.hbox(12)
+	var fl := UIKit.label("Modo de tela", 18, UIKit.INK)
+	fl.custom_minimum_size.x = 220
+	fh.add_child(fl)
+	var fs := UIKit.button("", func() -> void: pass, 240)
+	fs.text = "Tela cheia" if bool(Sfx.prefs["fullscreen"]) else "Janela"
+	fs.pressed.connect(func() -> void:
+		Sfx.set_pref("fullscreen", not bool(Sfx.prefs["fullscreen"]))
+		fs.text = "Tela cheia" if bool(Sfx.prefs["fullscreen"]) else "Janela")
+	fh.add_child(fs)
+	v.add_child(fh)
+	v.add_child(UIKit.label("As preferências ficam salvas neste computador.", 14, UIKit.MUTED))
+	v.add_child(UIKit.button("Voltar", func() -> void:
+		UIKit.clear(menu_layer)
+		on_back.call(), 240))
 
 
 func _close_pause_menu() -> void:
@@ -747,4 +893,5 @@ func _pregao() -> void:
 	var r := Game.act(BusinessService.pregao(Game.campaign, Game.campaign.player_business_id))
 	if r.get("ok", false):
 		world.player.say(PREGOES[randi() % PREGOES.size()], 3.0)
+		Sfx.play("pregao")
 		EventBus.notify("Pregão! Sua banca atrai mais fregueses por %d min." % int(r["minutes"]), "ok")

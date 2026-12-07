@@ -15,7 +15,7 @@ func _initialize() -> void:
 		"test_sale_flow", "test_sale_requires_display_and_stock", "test_expiry_posts_loss",
 		"test_market_share", "test_demand_reacts_to_price", "test_ai_restocks_and_prices",
 		"test_freight_delivery_arrives", "test_day_close_report", "test_save_load_roundtrip",
-		"test_simulated_week", "test_debt_payment_and_quests",
+		"test_simulated_week", "test_debt_payment_and_quests", "test_epilogue_and_vertice_retreat",
 	]
 	for t in tests:
 		_current = t
@@ -309,3 +309,24 @@ func test_debt_payment_and_quests() -> void:
 	var r := BusinessService.pay_debt(c, pb.id, 10000)
 	check(r["ok"] and pb.ledger.balance("emprestimos") == 190000, "amortizou R$100")
 	check(consistent(c), "consistente após pagamento")
+
+
+func test_epilogue_and_vertice_retreat() -> void:
+	var c := new_campaign()
+	var pb := c.player_business()
+	CampaignFactory.add_vertice(c)
+	c.quests = {"active": [], "done": ["q_divida", "q_share"]}
+	QuestService.check(c)
+	check(bool(c.flags.get("chapter1_complete", false)), "capítulo 1 concluído")
+	for id in QuestService.EPILOGUE:
+		check(QuestService.is_active(c, id), "epílogo ativo: " + id)
+	var vertice := c.get_business("vertice")
+	for i in range(3):
+		check(vertice.active, "Vértice ainda ativo antes do dia %d" % (i + 1))
+		SaleService.sell(c, pb.id, "cebola", 1, 600)
+		c.now = Clock.day_start(c.day()) + 800
+		DayService.close_day(c)
+	check(not vertice.active, "Vértice desistiu após 3 dias de domínio")
+	QuestService.check(c)
+	check(QuestService.is_done(c, "q_vertice"), "missão Fora, Vértice! concluída")
+	check(consistent(c), "consistente após a retirada")

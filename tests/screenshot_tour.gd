@@ -76,5 +76,22 @@ func _process(_delta: float) -> bool:
 				main.ui.close_panel()
 			if frames == 570:
 				shot("09_ceasa")
+				main.ui._toggle_pause_menu()
+			if frames == 590:
+				shot("10_pausa")
+				main.ui._close_pause_menu()
+				main.ui._show_options(func() -> void: pass)
+			if frames == 610:
+				shot("11_opcoes")
+				UIKit.clear(main.ui.menu_layer)
+				game.campaign.quests = {"active": [], "done": ["q_heranca", "q_ceasa", "q_montar", "q_freguesia", "q_fechar", "q_divida", "q_share"]}
+				game.flush()
+				QuestService.check(game.campaign)
+				game.flush()
+			if frames == 630:
+				shot("12_vitoria_dialogo")
+				main.ui._end_dialogue("")
+			if frames == 650:
+				shot("13_vitoria_resumo")
 				quit(0)
 	return false

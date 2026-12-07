@@ -17,8 +17,12 @@ func refresh() -> void:
 
 
 func _quests() -> void:
-	title_label.text = "Capítulo 1 — A feira resiste"
-	content.add_child(UIKit.wrap_label("Objetivo do capítulo: quitar a dívida da enchente até o dia %d e mostrar que a Banca da Cida ainda é a alma da feira (%s das vendas em um dia)." % [int(c().cfg("debt_due_day", 20)), Money.pct(float(c().cfg("victory_market_share", 0.3)), 0)], 17, UIKit.WOOD_DARK, 820))
+	if bool(c().flags.get("chapter1_complete", false)):
+		title_label.text = "Epílogo — Depois da enchente"
+		content.add_child(UIKit.wrap_label("Capítulo 1 concluído! Agora transforme a Banca da Cida na melhor da região e mande o Vértice embora da Vila Esperança." if not bool(c().flags.get("epilogue_complete", false)) else "Todo o conteúdo do protótipo foi concluído. Siga jogando livremente!", 17, UIKit.WOOD_DARK, 820))
+	else:
+		title_label.text = "Capítulo 1 — A feira resiste"
+		content.add_child(UIKit.wrap_label("Objetivo do capítulo: quitar a dívida da enchente até o dia %d e mostrar que a Banca da Cida ainda é a alma da feira (%s das vendas em um dia)." % [int(c().cfg("debt_due_day", 20)), Money.pct(float(c().cfg("victory_market_share", 0.3)), 0)], 17, UIKit.WOOD_DARK, 820))
 	content.add_child(UIKit.separator())
 	for id in c().quests.get("active", []):
 		var q: Dictionary = QuestService.QUESTS[id]

@@ -42,6 +42,9 @@ empréstimo de **R$ 2.000** da Cooperativa de Crédito e, com o joelho cansado, 
   da cooperativa, preços agressivos.
 - **Vitória**: quitar a dívida até o fim do dia 20 **e** fechar um dia com 30% das vendas da feira.
 - **Derrota**: dívida em aberto no dia 20 → a Cooperativa vende a dívida ao Vértice.
+- **Epílogo** (após a vitória): comprar 4 melhorias, chegar a R$ 3.000 de patrimônio líquido e
+  expulsar o Vértice (vender mais que ele e ter 35% da feira por 3 dias seguidos — o Grupo desiste da
+  banca). Concluído o epílogo, a campanha segue em jogo livre.
 
 ## Liberdades de design (adições ao GDD)
 
@@ -55,6 +58,8 @@ empréstimo de **R$ 2.000** da Cooperativa de Crédito e, com o joelho cansado, 
 - **Negociação** com o atacadista (1 tentativa/dia), desconto por relacionamento e habilidade crescente.
 - **Clima** diário e **quebra de safra** que reduz oferta e encarece o atacado.
 - **Melhorias** da banca (toldo, balança, caixa térmica, expositor, carrinho, megafone) lançadas como ativo.
+- **Som procedural** — moedas, pregão, sino da feira, avisos e o burburinho que acompanha o movimento,
+  todos sintetizados em código (sem arquivos de áudio). Volumes e tela cheia em **Opções**.
 - **Concorrentes com IA** (Seu Jorge, Dona Fátima, Vértice) que compram dos mesmos fornecedores, pagam
   frete, precificam pelo custo, reagem a preços públicos, aprendem com sobra/falta e podem falir.
 
@@ -62,7 +67,8 @@ empréstimo de **R$ 2.000** da Cooperativa de Crédito e, com o joelho cansado, 
 
 ```
 scripts/
-  core/            Game (autoload: relógio híbrido, eventos), EventBus, Campaign (estado), Clock, Money
+  core/            Game (autoload: relógio híbrido, eventos), EventBus, Sfx (áudio e preferências),
+                   Campaign (estado), Clock, Money
   domain/          Produtos, Estoque por lote (FEFO + custo médio), Razão de partidas dobradas,
                    Empresas, Fornecedores, Funcionários, Clientes, DemandModel, CompetitorAI
   application/     PurchaseService, SaleService, ShoppingService, BusinessService, DayService,
@@ -92,7 +98,7 @@ godot --headless --fixed-fps 60 --path . -s res://tests/smoke_test.gd
 godot --headless --path . -s res://tests/balance_sim.gd
 ```
 
-- `run_tests.gd` — 78 verificações de regras econômicas, estoque, contabilidade, IA, save/load e uma semana simulada.
+- `run_tests.gd` — 88 verificações de regras econômicas, estoque, contabilidade, IA, save/load, uma semana simulada e o epílogo.
 - `smoke_test.gd` — roda a partida real (cena, clientes visíveis, UI) por 5 dias, incluindo Augusto, Vértice e recarga.
 - `balance_sim.gd` — 20 dias com um jogador automático para calibrar dificuldade.
 

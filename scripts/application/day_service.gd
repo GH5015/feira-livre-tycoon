@@ -150,6 +150,7 @@ static func close_day(c: Campaign) -> Dictionary:
 	if total > 0:
 		c.flags["best_share"] = maxf(float(c.flags.get("best_share", 0.0)), my_share)
 	c.emit("MARKET_SHARE_UPDATED", {"shares": shares, "total": total})
+	_vertice_pressure(c, shares, my_share)
 	# Relatório do jogador, derivado do razão contábil
 	var dre := pb.ledger.income_statement(day_start, c.now + 1)
 	var report := {
@@ -183,6 +184,24 @@ static func close_day(c: Campaign) -> Dictionary:
 	c.now = Clock.day_start(day + 1) + int(c.cfg("start_day_minute", 300))
 	start_day(c)
 	return report
+
+
+## O Vértice desiste da feira quando a banca do jogador domina por 3 dias seguidos.
+static func _vertice_pressure(c: Campaign, shares: Dictionary, my_share: float) -> void:
+	var v := c.get_business("vertice")
+	if v == null or not v.active:
+		return
+	var streak := int(c.flags.get("vertice_streak", 0))
+	if my_share >= 0.35 and my_share > float(shares.get("vertice", 0.0)):
+		streak += 1
+	else:
+		streak = 0
+	c.flags["vertice_streak"] = streak
+	if streak >= 3:
+		v.active = false
+		c.flags["vertice_defeated"] = true
+		c.emit("BUSINESS_CLOSED", {"business_id": v.id, "name": v.name, "reason": "o Grupo Vértice desistiu da Vila Esperança"})
+		c.emit("STORY", {"id": "vertice_leaves"})
 
 
 static func _pay_salaries(c: Campaign, b: Business) -> void:

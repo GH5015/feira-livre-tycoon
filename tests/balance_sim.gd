@@ -72,4 +72,5 @@ func run(seed_value: int) -> void:
 	for b in c.active_businesses():
 		comp += "%s=%s " % [b.id, Money.fmt(b.cash())]
 	print("seed %d: dívida quitada no dia %s, melhor share %s%s\n  concorrentes: %s" % [seed_value, str(repaid_day) if repaid_day > 0 else "NUNCA", Money.pct(float(c.flags.get("best_share", 0.0)), 0), line, comp])
-	print("  íntegro: %s" % str(SaveRepository.verify(c)))
+	var vb := c.get_business("vertice")
+	print("  íntegro: %s · Vértice: %s (sequência %d) · capítulo 1: %s · epílogo: %s" % [str(SaveRepository.verify(c)["ok"]), "ativo" if vb and vb.active else "fora", int(c.flags.get("vertice_streak", 0)), str(c.flags.get("chapter1_complete", false)), str(QuestService.EPILOGUE.filter(func(q: String) -> bool: return QuestService.is_done(c, q)))])
