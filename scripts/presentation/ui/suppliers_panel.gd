@@ -22,7 +22,7 @@ func refresh() -> void:
 				names.append(c().catalog.get_product(pid).name)
 		box.add_child(UIKit.wrap_label("Produtos: " + ", ".join(names), 14, UIKit.MUTED, 860))
 		var actions := UIKit.hbox(10)
-		actions.add_child(UIKit.button("📞 Fazer pedido (frete %s, %s)" % [Money.fmt(s.delivery_fee), Clock.duration(s.delivery_minutes)], func() -> void:
+		actions.add_child(UIKit.icon_button("phone", "Fazer pedido (frete %s, %s)" % [Money.fmt(s.delivery_fee), Clock.duration(s.delivery_minutes)], func() -> void:
 			EventBus.open_panel.emit("supplier", {"supplier_id": s.id, "in_person": false})))
 		if s.visitable:
 			actions.add_child(UIKit.label("Também dá para comprar pessoalmente (mais barato, sem frete) — fica a oeste.", 14, UIKit.BLUE))

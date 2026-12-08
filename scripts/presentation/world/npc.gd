@@ -3,14 +3,12 @@ extends Node2D
 ## Personagem não jogável parado (feirantes, fornecedores, personagens da história).
 
 var display_name := ""
-var shirt := Color("#888888")
-var skin := Color("#e0ac69")
-var hat := Color("#c0392b")
-var has_hat := true
+var look: Dictionary = {}
 var facing := Vector2.DOWN
 var bubble_text := ""
 var bubble_until := 0.0
 var show_name := true
+var draw_body := true          ## barracas desenham o corpo do feirante atrás da mesa
 var _idle := 0.0
 
 
@@ -20,15 +18,19 @@ func say(text: String, seconds: float = 3.0) -> void:
 	queue_redraw()
 
 
+func bob() -> float:
+	return -3.0 if int(_idle * 1.6) % 2 == 0 else 0.0
+
+
 func _process(delta: float) -> void:
 	_idle += delta
-	if bubble_text != "" or int(_idle * 2) % 2 == 0:
-		queue_redraw()
+	queue_redraw()
 
 
 func _draw() -> void:
-	PersonDraw.draw_person(self, Vector2(0, sin(_idle * 2.0) * 0.8), shirt, skin, hat, facing, 1.0, 0.0, has_hat)
-	if show_name and display_name != "":
-		PersonDraw.label(self, Vector2(0, 22), display_name, 13, Color(1, 0.95, 0.8))
+	if draw_body:
+		PersonDraw.draw_actor(self, Vector2.ZERO, look, facing, 0.0, bob())
+		if show_name and display_name != "":
+			Art.draw_text(self, Vector2(0, 30), display_name, 16, Color("#fff1c9"))
 	if bubble_text != "" and Time.get_ticks_msec() / 1000.0 < bubble_until:
-		PersonDraw.bubble(self, Vector2(0, -40), bubble_text, 15)
+		PersonDraw.bubble(self, Vector2(0, PersonDraw.HEAD_Y), bubble_text)

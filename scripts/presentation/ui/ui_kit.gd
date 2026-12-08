@@ -12,86 +12,142 @@ const BLUE := Color("#1f5f99")
 const MUTED := Color("#7a6a58")
 
 
+static func _art() -> Node:
+	var tree := Engine.get_main_loop() as SceneTree
+	return tree.root.get_node_or_null("Art") if tree else null
+
+
+static func fs(size: int) -> int:
+	var a := _art()
+	return a.fs(size) if a else size
+
+
+static func _sbt(tex: Texture2D, margin: float, cl: float, ct: float, cr: float, cb: float) -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = tex
+	sb.texture_margin_left = margin
+	sb.texture_margin_right = margin
+	sb.texture_margin_top = margin
+	sb.texture_margin_bottom = margin
+	sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE_FIT
+	sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_TILE_FIT
+	sb.content_margin_left = cl
+	sb.content_margin_top = ct
+	sb.content_margin_right = cr
+	sb.content_margin_bottom = cb
+	return sb
+
+
+## Tema "feira de chita": papel de caderno com moldura de madeira, botões de tábua pintada, fonte Feirante.
 static func build_theme() -> Theme:
 	var t := Theme.new()
-	t.default_font_size = 18
-	var panel := StyleBoxFlat.new()
-	panel.bg_color = PAPER
-	panel.border_color = WOOD
-	panel.set_border_width_all(4)
-	panel.set_corner_radius_all(10)
-	panel.shadow_color = Color(0, 0, 0, 0.35)
-	panel.shadow_size = 10
-	panel.content_margin_left = 16
-	panel.content_margin_right = 16
-	panel.content_margin_top = 12
-	panel.content_margin_bottom = 14
-	t.set_stylebox("panel", "PanelContainer", panel)
+	var a := _art()
+	if a:
+		t.default_font = a.font
+	t.default_font_size = fs(16)
+	if a:
+		t.set_stylebox("panel", "PanelContainer", _sbt(a.ui("panel"), 12, 22, 18, 22, 20))
+		for state in ["normal", "hover", "pressed", "disabled"]:
+			var top := 9.0 if state == "pressed" else 6.0
+			var bottom := 7.0 if state == "pressed" else 10.0
+			t.set_stylebox(state, "Button", _sbt(a.ui("button", state), 9, 14, top, 14, bottom))
+		t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+		t.set_font("font", "Button", a.font_bold)
 	t.set_color("font_color", "Label", INK)
-	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
-		var sb := StyleBoxFlat.new()
-		sb.set_corner_radius_all(6)
-		sb.content_margin_left = 12
-		sb.content_margin_right = 12
-		sb.content_margin_top = 5
-		sb.content_margin_bottom = 5
-		match state:
-			"normal":
-				sb.bg_color = Color("#d9822b")
-			"hover":
-				sb.bg_color = Color("#e8963e")
-			"pressed":
-				sb.bg_color = Color("#b8691f")
-			"disabled":
-				sb.bg_color = Color("#c9bba5")
-			"focus":
-				sb.bg_color = Color(0, 0, 0, 0)
-				sb.border_color = Color("#ffffff")
-				sb.set_border_width_all(2)
-		t.set_stylebox(state, "Button", sb)
-	t.set_color("font_color", "Button", Color.WHITE)
-	t.set_color("font_hover_color", "Button", Color.WHITE)
-	t.set_color("font_pressed_color", "Button", Color.WHITE)
-	t.set_color("font_disabled_color", "Button", Color("#8a7a66"))
-	var tab_sel := StyleBoxFlat.new()
-	tab_sel.bg_color = PAPER
-	tab_sel.border_color = WOOD
-	tab_sel.set_border_width_all(2)
-	tab_sel.content_margin_left = 14
-	tab_sel.content_margin_right = 14
-	tab_sel.content_margin_top = 4
-	tab_sel.content_margin_bottom = 4
-	var tab_un := tab_sel.duplicate()
-	tab_un.bg_color = Color("#e6d5b0")
-	t.set_stylebox("tab_selected", "TabContainer", tab_sel)
-	t.set_stylebox("tab_unselected", "TabContainer", tab_un)
-	t.set_stylebox("tab_hovered", "TabContainer", tab_un)
-	var tc_panel := StyleBoxFlat.new()
-	tc_panel.bg_color = PAPER
-	tc_panel.content_margin_top = 8
-	t.set_stylebox("panel", "TabContainer", tc_panel)
-	t.set_color("font_selected_color", "TabContainer", INK)
-	t.set_color("font_unselected_color", "TabContainer", MUTED)
-	t.set_color("font_hovered_color", "TabContainer", INK)
+	t.set_color("font_color", "Button", Color("#fff6e0"))
+	t.set_color("font_hover_color", "Button", Color("#ffffff"))
+	t.set_color("font_pressed_color", "Button", Color("#f2deb0"))
+	t.set_color("font_disabled_color", "Button", Color("#7a6a58"))
+	t.set_font_size("font_size", "Button", fs(16))
+	var sep := StyleBoxLine.new()
+	sep.color = Color("#c9a86a")
+	sep.thickness = 3
+	t.set_stylebox("separator", "HSeparator", sep)
 	var line := StyleBoxFlat.new()
-	line.bg_color = Color.WHITE
-	line.border_color = MUTED
-	line.set_border_width_all(1)
-	line.content_margin_left = 6
+	line.bg_color = Color("#fff6e0")
+	line.border_color = Color("#2b1b17")
+	line.set_border_width_all(3)
+	line.content_margin_left = 8
 	t.set_stylebox("normal", "LineEdit", line)
 	t.set_color("font_color", "LineEdit", INK)
+	var grab := StyleBoxFlat.new()
+	grab.bg_color = Color("#8a5a32")
+	grab.border_color = Color("#2b1b17")
+	grab.set_border_width_all(2)
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color("#e3cc98")
+	track.content_margin_left = 6
+	track.content_margin_right = 6
+	t.set_stylebox("grabber", "VScrollBar", grab)
+	t.set_stylebox("grabber_highlight", "VScrollBar", grab)
+	t.set_stylebox("grabber_pressed", "VScrollBar", grab)
+	t.set_stylebox("scroll", "VScrollBar", track)
+	var slider := StyleBoxFlat.new()
+	slider.bg_color = Color("#8a5a32")
+	slider.content_margin_top = 4
+	slider.content_margin_bottom = 4
+	t.set_stylebox("slider", "HSlider", slider)
+	var slider_fill := StyleBoxFlat.new()
+	slider_fill.bg_color = Color("#d8642a")
+	slider_fill.content_margin_top = 4
+	slider_fill.content_margin_bottom = 4
+	t.set_stylebox("grabber_area", "HSlider", slider_fill)
+	t.set_stylebox("grabber_area_highlight", "HSlider", slider_fill)
+	if a:
+		t.set_icon("grabber", "HSlider", a.icon("star"))
+		t.set_icon("grabber_highlight", "HSlider", a.icon("star"))
 	return t
 
 
 static func label(text: String, size: int = 18, color: Color = INK, bold: bool = false) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_font_size_override("font_size", fs(size))
 	l.add_theme_color_override("font_color", color)
-	if bold:
-		l.add_theme_constant_override("outline_size", 1)
-		l.add_theme_color_override("font_outline_color", color)
+	var a := _art()
+	if bold and a:
+		l.add_theme_font_override("font", a.font_bold)
 	return l
+
+
+## Rótulo legível sobre o mapa: sombra de pixel em vez de contorno (fontes bitmap não têm contorno).
+static func shadow(l: Label, px: int = 2) -> Label:
+	l.add_theme_color_override("font_shadow_color", Color(0.1, 0.06, 0.04, 0.9))
+	l.add_theme_constant_override("shadow_offset_x", px)
+	l.add_theme_constant_override("shadow_offset_y", px)
+	l.add_theme_constant_override("shadow_outline_size", 0)
+	return l
+
+
+static func icon(id: String, scale: int = 3) -> TextureRect:
+	var r := TextureRect.new()
+	var a := _art()
+	if a:
+		r.texture = a.icon(id)
+	r.custom_minimum_size = Vector2(12, 12) * scale
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	r.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
+
+
+static func product_icon(pid: String, scale: int = 3) -> TextureRect:
+	var r := icon("crate", scale)
+	var a := _art()
+	if a:
+		r.texture = a.product(pid)
+	return r
+
+
+## Ícone + texto lado a lado.
+static func icon_label(icon_id: String, text: String, size: int = 18, color: Color = INK, bold: bool = false, scale: int = 3) -> HBoxContainer:
+	var h := hbox(6)
+	h.add_child(icon(icon_id, scale))
+	var l := label(text, size, color, bold)
+	h.add_child(l)
+	h.set_meta("label", l)
+	return h
 
 
 static func wrap_label(text: String, size: int = 18, color: Color = INK, min_width: float = 400.0) -> Label:
@@ -109,6 +165,15 @@ static func button(text: String, cb: Callable, min_w: float = 0.0) -> Button:
 		b.custom_minimum_size.x = min_w
 	b.pressed.connect(_click_sound)
 	b.pressed.connect(cb)
+	return b
+
+
+## Botão com ícone pixel à esquerda do texto.
+static func icon_button(icon_id: String, text: String, cb: Callable, min_w: float = 0.0) -> Button:
+	var b := button(text, cb, min_w)
+	var a := _art()
+	if a:
+		b.icon = a.icon_x(icon_id, 2)
 	return b
 
 

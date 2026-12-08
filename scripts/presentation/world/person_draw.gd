@@ -1,48 +1,55 @@
 class_name PersonDraw
 extends RefCounted
-## Desenho procedural de pessoas vistas de cima (sem assets externos).
+## Desenho de pessoas em pixel art (sprites do SpriteBook, com sombra e animação de passos).
 
-const SKINS := [Color("#f1c27d"), Color("#e0ac69"), Color("#c68642"), Color("#8d5524"), Color("#ffdbac"), Color("#a86b3c")]
+const SKINS := [Color("#f3c9a0"), Color("#e0ac79"), Color("#c68650"), Color("#a86b3c"), Color("#7d4a26"), Color("#5c341b")]
+const HEAD_Y := -66.0     ## altura aproximada do topo da cabeça (para balões)
 
 
-static func draw_person(ci: CanvasItem, pos: Vector2, shirt: Color, skin: Color, hat: Color, facing: Vector2, s: float = 1.0, walk_phase: float = 0.0, has_hat: bool = true) -> void:
-	# sombra
-	ci.draw_set_transform(pos + Vector2(0, 4 * s), 0.0, Vector2(1.0, 0.5))
-	ci.draw_circle(Vector2.ZERO, 15 * s, Color(0, 0, 0, 0.22))
+## Desenha a pessoa com os pés em `pos`. `walk_phase` > 0 anima os passos.
+static func draw_actor(ci: CanvasItem, pos: Vector2, look: Dictionary, facing: Vector2, walk_phase: float = 0.0, bob: float = 0.0) -> void:
+	var frames: Dictionary = Art.person(look)
+	var dir := 0
+	var flip := false
+	if absf(facing.x) > absf(facing.y) * 1.05:
+		dir = 2
+		flip = facing.x < 0.0
+	elif facing.y < -0.1:
+		dir = 1
+	var f := 0
+	if walk_phase > 0.0:
+		f = 1 + (int(walk_phase / 2.2) % 2)
+	ci.draw_set_transform(pos + Vector2(0, -3), 0.0, Vector2(1.0, 0.38))
+	ci.draw_circle(Vector2.ZERO, 17.0, Color(0, 0, 0, 0.25))
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	# pernas (balançam ao andar)
-	var swing := sin(walk_phase) * 4.0 * s
-	var side := Vector2(-facing.y, facing.x) if facing.length() > 0.1 else Vector2.RIGHT
-	ci.draw_circle(pos + side * 5 * s + facing * swing, 4 * s, shirt.darkened(0.5))
-	ci.draw_circle(pos - side * 5 * s - facing * swing, 4 * s, shirt.darkened(0.5))
-	# corpo / ombros
-	ci.draw_circle(pos - Vector2(0, 10 * s), 12 * s, shirt)
-	ci.draw_circle(pos - Vector2(0, 10 * s) + side * 9 * s, 5 * s, shirt.darkened(0.1))
-	ci.draw_circle(pos - Vector2(0, 10 * s) - side * 9 * s, 5 * s, shirt.darkened(0.1))
-	# cabeça
-	var head := pos - Vector2(0, 24 * s)
-	ci.draw_circle(head, 8 * s, skin)
-	ci.draw_circle(head + facing * 3 * s, 2 * s, skin.darkened(0.25))
-	if has_hat:
-		ci.draw_circle(head, 11 * s, Color(hat, 0.95))
-		ci.draw_circle(head, 6.5 * s, hat.darkened(0.15))
+	Art.draw_sprite(ci, (frames[dir] as Array)[f], pos + Vector2(0, 3 + bob), flip)
 
 
-static func bubble(ci: CanvasItem, pos: Vector2, text: String, font_size: int = 15) -> void:
-	var font := ThemeDB.fallback_font
-	var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-	var rect := Rect2(pos - Vector2(size.x / 2 + 8, size.y + 10), Vector2(size.x + 16, size.y + 8))
-	ci.draw_rect(rect, Color(1, 1, 1, 0.95))
-	ci.draw_rect(rect, Color(0.2, 0.2, 0.2, 0.9), false, 1.5)
-	var tip := PackedVector2Array([pos + Vector2(-5, -2), pos + Vector2(5, -2), pos + Vector2(0, 5)])
-	ci.draw_colored_polygon(tip, Color(1, 1, 1, 0.95))
-	ci.draw_string(font, Vector2(rect.position.x + 8, rect.position.y + size.y + 1), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.1, 0.1, 0.1))
+static func bubble(ci: CanvasItem, pos: Vector2, text: String, _font_size: int = 16, icon: Texture2D = null) -> void:
+	Art.draw_bubble(ci, pos, text, icon, 16)
 
 
-static func label(ci: CanvasItem, pos: Vector2, text: String, font_size: int = 16, color: Color = Color.WHITE, outline: bool = true) -> void:
-	var font := ThemeDB.fallback_font
-	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	var p := pos - Vector2(w / 2.0, 0)
-	if outline:
-		ci.draw_string_outline(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 4, Color(0, 0, 0, 0.75))
-	ci.draw_string(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+static func label(ci: CanvasItem, pos: Vector2, text: String, font_size: int = 16, color: Color = Color.WHITE, _outline: bool = true) -> void:
+	Art.draw_text(ci, pos, text, font_size, color)
+
+
+## Aparência fixa de personagens da história.
+static func look_of(who: String) -> Dictionary:
+	match who:
+		"player":
+			return {"skin": Color("#c68650"), "hair": Color("#3b2416"), "hair_style": "short", "shirt": Color("#3d7fd6"), "pants": Color("#3a4660"), "hat": "palha", "hat_color": Color("#e8b04a")}
+		"tonhao":
+			return {"skin": Color("#7d4a26"), "hair": Color("#1d1210"), "hair_style": "bald", "shirt": Color("#f28c28"), "pants": Color("#3a4660"), "hat": "bone", "hat_color": Color("#2e6b2f"), "apron": true}
+		"cida":
+			return {"skin": Color("#a86b3c"), "hair": Color("#c9c2b8"), "hair_style": "bun", "shirt": Color("#e84393"), "pants": Color("#6a3a8a"), "skirt": true, "apron": true}
+		"augusto":
+			return {"skin": Color("#f3c9a0"), "hair": Color("#2b2018"), "hair_style": "short", "shirt": Color("#1b1b2f"), "pants": Color("#1b1b2f"), "shoes": Color("#0d0d14")}
+		"seu_jorge":
+			return {"skin": Color("#c68650"), "hair": Color("#c9c2b8"), "hair_style": "short", "shirt": Color("#f2a65a"), "pants": Color("#5a4a3a"), "hat": "palha", "hat_color": Color("#e8b04a"), "apron": true}
+		"emporio_fatima":
+			return {"skin": Color("#e0ac79"), "hair": Color("#3b2416"), "hair_style": "long", "shirt": Color("#7fc8a0"), "pants": Color("#2b3a55"), "hat": "lenco", "hat_color": Color("#f7d046"), "skirt": true, "apron": true}
+		"vertice":
+			return {"skin": Color("#e0ac79"), "hair": Color("#1d1210"), "hair_style": "short", "shirt": Color("#26498a"), "pants": Color("#1b1b2f"), "hat": "bone", "hat_color": Color("#f2f2f2")}
+		"helper":
+			return {"skin": Color("#a86b3c"), "hair": Color("#1d1210"), "hair_style": "curly", "shirt": Color("#3d7fd6"), "pants": Color("#3a4660"), "hat": "bone", "hat_color": Color("#f2f2f2"), "apron": true}
+	return {}

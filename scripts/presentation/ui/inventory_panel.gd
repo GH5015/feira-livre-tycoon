@@ -24,7 +24,7 @@ func refresh() -> void:
 		var lot: InventoryLot = l
 		var p := c().catalog.get_product(lot.product_id)
 		var s := c().get_supplier(lot.supplier_id)
-		g.add_child(UIKit.swatch(p.color, 14))
+		g.add_child(UIKit.product_icon(lot.product_id, 2))
 		g.add_child(UIKit.label(p.name, 15))
 		g.add_child(UIKit.label("%d %s" % [lot.qty, p.unit], 15))
 		var loc := str(LOC_NAMES.get(lot.location, lot.location))

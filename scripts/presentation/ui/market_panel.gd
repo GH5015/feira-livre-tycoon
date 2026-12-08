@@ -43,7 +43,8 @@ func refresh() -> void:
 		nl.add_child(UIKit.swatch(b.color))
 		nl.add_child(UIKit.label(b.name, 17, row_color, true))
 		g.add_child(nl)
-		g.add_child(UIKit.label(b.owner_name, 15, UIKit.MUTED))
+		var war := str(b.ai.get("mode", "")) == "guerra de preços"
+		g.add_child(UIKit.label(b.owner_name + ("  ⚔ guerra de preços" if war else ""), 15, UIKit.RED if war else UIKit.MUTED, war))
 		g.add_child(UIKit.bar(b.reputation / 100.0, Color("#f9a825"), 100))
 		var sh := float(shares.get(b.id, 0.0))
 		var sb := UIKit.hbox(6)
@@ -67,7 +68,10 @@ func refresh() -> void:
 				shown = true
 		if not shown:
 			continue
-		pg.add_child(UIKit.label(c().catalog.get_product(pid).name, 15))
+		var ph := UIKit.hbox(6)
+		ph.add_child(UIKit.product_icon(pid, 2))
+		ph.add_child(UIKit.label(c().catalog.get_product(pid).name, 15))
+		pg.add_child(ph)
 		pg.add_child(UIKit.label(Money.fmt(c().reference_price(pid)), 14, UIKit.MUTED))
 		var low := 0
 		for b in bs:

@@ -35,7 +35,7 @@ func _setup_input() -> void:
 		"panel_help": [KEY_F1], "pause": [KEY_SPACE], "cancel": [KEY_ESCAPE],
 		"speed_1": [KEY_1], "speed_2": [KEY_2], "speed_3": [KEY_3], "speed_4": [KEY_4],
 		"quick_save": [KEY_F5], "quick_load": [KEY_F9],
-		"haggle_yes": [KEY_Y], "haggle_no": [KEY_N],
+		"haggle_yes": [KEY_Y], "haggle_no": [KEY_N], "haggle_counter": [KEY_C],
 	}
 	for action in keys:
 		if not InputMap.has_action(action):

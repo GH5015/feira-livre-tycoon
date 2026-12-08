@@ -93,5 +93,21 @@ func _process(_delta: float) -> bool:
 				main.ui._end_dialogue("")
 			if frames == 650:
 				shot("13_vitoria_resumo")
+				UIKit.clear(main.ui.menu_layer)
+				game.modal_lock = 0
+				# fecha alguns dias direto no domínio (sem gravar por cima do save do jogador)
+				for i in range(4):
+					var pb: Business = game.campaign.player_business()
+					if pb.inventory.qty("cebola", "banca") > 0:
+						SaleService.sell(game.campaign, pb.id, "cebola", 1, 500 + i * 100)
+					game.campaign.now = Clock.day_start(game.campaign.day()) + 800
+					DayService.close_day(game.campaign)
+				game.campaign.outbox.clear()
+				main.ui.close_panel()
+				main.ui.open_panel("finance", {})
+				main.ui.current_panel.period = 3
+				main.ui.current_panel.refresh()
+			if frames == 680:
+				shot("14_financas_historico")
 				quit(0)
 	return false

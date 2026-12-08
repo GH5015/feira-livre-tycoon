@@ -33,7 +33,7 @@ func _near() -> bool:
 func _build_stock(pb: Business) -> void:
 	var top := UIKit.hbox(14)
 	var cart_items := pb.inventory.products_in("carrinho")
-	var ub := UIKit.button("📦 Descarregar carrinho na banca (%d itens)" % cart_items.size(), _unload)
+	var ub := UIKit.icon_button("crate", "Descarregar carrinho na banca (%d itens)" % cart_items.size(), _unload)
 	ub.disabled = cart_items.is_empty() or not _near()
 	if not _near():
 		ub.tooltip_text = "Você precisa estar na banca."
@@ -61,7 +61,7 @@ func _build_stock(pb: Business) -> void:
 			continue
 		any = true
 		var p := c().catalog.get_product(pid)
-		g.add_child(UIKit.swatch(p.color))
+		g.add_child(UIKit.product_icon(pid, 2))
 		g.add_child(UIKit.label("%s (%s)" % [p.name, p.unit], 16))
 		g.add_child(UIKit.label(str(pb.inventory.qty(pid, "carrinho")), 16))
 		g.add_child(UIKit.label(str(pb.inventory.qty(pid, "banca")), 16, UIKit.INK, true))

@@ -1,5 +1,10 @@
 ; Engine configuration file.
-; Feira Livre Tycoon — protótipo 0.1
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
 
 config_version=5
 
@@ -14,8 +19,14 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 [autoload]
 
 EventBus="*res://scripts/core/event_bus.gd"
+Art="*res://scripts/presentation/art/art.gd"
 Game="*res://scripts/core/game.gd"
 Sfx="*res://scripts/core/audio.gd"
+
+[debug]
+
+gdscript/warnings/integer_division=0
+gdscript/warnings/narrowing_conversion=0
 
 [display]
 
@@ -26,13 +37,9 @@ window/size/window_height_override=900
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
-[debug]
-
-gdscript/warnings/integer_division=0
-gdscript/warnings/narrowing_conversion=0
-
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=0
 anti_aliasing/quality/msaa_2d=1

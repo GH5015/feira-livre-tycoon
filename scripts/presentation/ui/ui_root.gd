@@ -18,6 +18,9 @@ var world: Node = null
 var root: Control
 var hud: Control
 var top_labels: Dictionary = {}
+var top_icons: Dictionary = {}
+var prompt_box: PanelContainer
+const CHALK := Color("#f4f0e0")
 var speed_buttons: Array = []
 var close_day_btn: Button
 var energy_bar: ColorRect
@@ -67,99 +70,136 @@ func _ready() -> void:
 
 # ================================================================== HUD
 
+func _plaque(icon_id: String, key: String, min_w: float = 0.0) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UIKit._sbt(Art.ui("board"), 6, 10, 5, 12, 6))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var h := UIKit.hbox(6)
+	p.add_child(h)
+	var ic := UIKit.icon(icon_id, 2)
+	h.add_child(ic)
+	top_icons[key] = ic
+	var l := UIKit.label("", 16, CHALK, false)
+	l.custom_minimum_size.x = min_w
+	h.add_child(l)
+	top_labels[key] = l
+	return p
+
+
 func _build_hud() -> void:
 	hud = Control.new()
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(hud)
-	var bar := PanelContainer.new()
+	# viga de madeira com as plaquinhas + sanefa de toldo listrado
+	var beam := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.18, 0.12, 0.08, 0.92)
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
+	sb.bg_color = Color("#5a3820")
+	sb.border_color = Color("#2b1b17")
+	sb.border_width_bottom = 3
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
 	sb.content_margin_top = 6
 	sb.content_margin_bottom = 6
-	bar.add_theme_stylebox_override("panel", sb)
-	bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	hud.add_child(bar)
-	var row := UIKit.hbox(22)
-	bar.add_child(row)
-	for key in ["cash", "debt", "date", "weather"]:
-		var l := UIKit.label("", 19, Color("#fff3c4"), true)
-		row.add_child(l)
-		top_labels[key] = l
-	var eb := UIKit.hbox(6)
-	eb.add_child(UIKit.label("Energia", 15, Color("#d7ccc8")))
+	beam.add_theme_stylebox_override("panel", sb)
+	beam.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	hud.add_child(beam)
+	var valance := TextureRect.new()
+	valance.texture = Art.ui("toldo", Color("#d63c2f"))
+	valance.stretch_mode = TextureRect.STRETCH_TILE
+	valance.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	valance.offset_top = 58
+	valance.offset_bottom = 85
+	valance.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(valance)
+	var row := UIKit.hbox(8)
+	beam.add_child(row)
+	row.add_child(_plaque("cash", "cash", 130))
+	row.add_child(_plaque("debt", "debt"))
+	row.add_child(_plaque("calendar", "date"))
+	row.add_child(_plaque("sun", "weather"))
+	var ep := _plaque("energy", "energy")
 	var ebg := ColorRect.new()
 	ebg.color = Color(1, 1, 1, 0.15)
-	ebg.custom_minimum_size = Vector2(90, 12)
+	ebg.custom_minimum_size = Vector2(72, 12)
 	ebg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	energy_bar = ColorRect.new()
-	energy_bar.color = Color("#7cb342")
-	energy_bar.size = Vector2(90, 12)
+	energy_bar.color = Color("#a6d94a")
+	energy_bar.size = Vector2(72, 12)
 	ebg.add_child(energy_bar)
-	eb.add_child(ebg)
-	row.add_child(eb)
-	for key in ["cart", "rep", "share"]:
-		var l := UIKit.label("", 17, Color("#ffe0b2"))
-		row.add_child(l)
-		top_labels[key] = l
+	(top_labels["energy"] as Label).get_parent().add_child(ebg)
+	(top_labels["energy"] as Label).visible = false
+	row.add_child(ep)
+	row.add_child(_plaque("cart", "cart"))
+	row.add_child(_plaque("star", "rep"))
+	row.add_child(_plaque("share", "share"))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
 	for i in range(Game.SPEEDS.size()):
-		var b := UIKit.button(Game.SPEED_LABELS[i], func() -> void: Game.set_speed(i))
+		var b := UIKit.button("" if i == 0 else Game.SPEED_LABELS[i], func() -> void: Game.set_speed(i))
+		if i == 0:
+			b.icon = Art.icon_x("pause", 2)
 		b.toggle_mode = true
-		b.custom_minimum_size.x = 46
+		b.custom_minimum_size.x = 50
 		row.add_child(b)
 		speed_buttons.append(b)
 	close_day_btn = UIKit.button("Encerrar dia", _close_day)
+	close_day_btn.icon = Art.icon_x("check", 2)
 	row.add_child(close_day_btn)
-	row.add_child(UIKit.button("☰", func() -> void: _toggle_pause_menu()))
+	var mb := UIKit.button("", func() -> void: _toggle_pause_menu())
+	mb.icon = Art.icon_x("menu", 2)
+	row.add_child(mb)
 
-	prompt_label = UIKit.label("", 22, Color.WHITE, true)
-	prompt_label.add_theme_constant_override("outline_size", 6)
-	prompt_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	prompt_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	prompt_label.position = Vector2(-300, -150)
-	prompt_label.custom_minimum_size = Vector2(600, 30)
-	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hud.add_child(prompt_label)
+	prompt_box = PanelContainer.new()
+	prompt_box.add_theme_stylebox_override("panel", UIKit._sbt(Art.ui("cardboard"), 9, 14, 8, 16, 10))
+	prompt_box.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	prompt_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ph := UIKit.hbox(10)
+	prompt_box.add_child(ph)
+	var keycap := PanelContainer.new()
+	var ks := StyleBoxTexture.new()
+	ks.texture = Art.icon_x("key", 3)
+	ks.texture_margin_left = 9
+	ks.texture_margin_right = 9
+	ks.texture_margin_top = 9
+	ks.texture_margin_bottom = 9
+	ks.content_margin_left = 10
+	ks.content_margin_right = 10
+	ks.content_margin_top = 2
+	ks.content_margin_bottom = 8
+	keycap.add_theme_stylebox_override("panel", ks)
+	keycap.add_child(UIKit.label("E", 16, UIKit.INK, true))
+	ph.add_child(keycap)
+	prompt_label = UIKit.label("", 16, UIKit.INK, true)
+	prompt_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ph.add_child(prompt_label)
+	prompt_box.visible = false
+	hud.add_child(prompt_box)
 
-	status_label = UIKit.label("", 18, Color.WHITE, true)
-	status_label.add_theme_constant_override("outline_size", 5)
-	status_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	status_label.position = Vector2(16, 56)
+	status_label = UIKit.shadow(UIKit.label("", 16, Color("#fff6e0"), true))
+	status_label.position = Vector2(16, 92)
 	hud.add_child(status_label)
 
-	var hints := UIKit.label("E interagir · G pregão · F finanças · I estoque · H funcionários · P fornecedores · M concorrência · B melhorias · J missões · F1 ajuda", 15, Color.WHITE)
-	hints.add_theme_constant_override("outline_size", 4)
-	hints.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	var hints := UIKit.shadow(UIKit.label("E interagir · G pregão · F finanças · I estoque · H funcionários · P fornecedores · M concorrência · B melhorias · J missões · F1 ajuda", 16, Color("#fff6e0")))
 	hints.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	hints.position = Vector2(16, -34)
+	hints.position = Vector2(16, -36)
 	hud.add_child(hints)
 
 	var tp := PanelContainer.new()
-	var tsb := StyleBoxFlat.new()
-	tsb.bg_color = Color(0.98, 0.95, 0.86, 0.88)
-	tsb.set_corner_radius_all(8)
-	tsb.content_margin_left = 12
-	tsb.content_margin_right = 12
-	tsb.content_margin_top = 8
-	tsb.content_margin_bottom = 8
-	tp.add_theme_stylebox_override("panel", tsb)
 	tp.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	tp.position = Vector2(-420, 64)
-	tp.custom_minimum_size = Vector2(400, 0)
+	tp.position = Vector2(-440, 96)
+	tp.custom_minimum_size = Vector2(420, 0)
 	tp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tp.modulate = Color(1, 1, 1, 0.94)
 	hud.add_child(tp)
 	tracker = UIKit.vbox(2)
 	tp.add_child(tracker)
 
 	toasts = UIKit.vbox(6)
 	toasts.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	toasts.position = Vector2(-520, -360)
-	toasts.custom_minimum_size = Vector2(500, 300)
+	toasts.position = Vector2(-560, -380)
+	toasts.custom_minimum_size = Vector2(540, 320)
 	toasts.alignment = BoxContainer.ALIGNMENT_END
 	toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(toasts)
@@ -188,18 +228,22 @@ func _process(_delta: float) -> void:
 func _update_hud() -> void:
 	var c := Game.campaign
 	var pb := c.player_business()
-	top_labels["cash"].text = "💰 " + Money.fmt(pb.cash())
+	top_labels["cash"].text = Money.fmt(pb.cash())
 	var debt := pb.ledger.balance("emprestimos")
-	top_labels["debt"].text = ("Dívida %s (dia %d)" % [Money.fmt(debt), int(c.cfg("debt_due_day", 20))]) if debt > 0 else "Dívida quitada ✔"
-	top_labels["debt"].add_theme_color_override("font_color", Color("#ff8a80") if debt > 0 else Color("#b9f6ca"))
+	top_labels["debt"].text = ("%s · dia %d" % [Money.fmt(debt), int(c.cfg("debt_due_day", 20))]) if debt > 0 else "Quitada!"
+	top_labels["debt"].add_theme_color_override("font_color", Color("#ffb3a8") if debt > 0 else Color("#c8f0a0"))
 	top_labels["date"].text = "Dia %d · %s · %s" % [c.day(), c.date_label(), Clock.hhmm(c.minute_of_day())]
-	var icons := {"sol": "☀", "nublado": "☁", "calor": "🔥", "chuva": "🌧"}
-	top_labels["weather"].text = "%s %s" % [icons.get(c.weather.get("id", ""), ""), c.weather.get("name", "")]
-	energy_bar.size.x = 90.0 * clampf(float(c.player["energy"]) / 100.0, 0.0, 1.0)
-	energy_bar.color = Color("#7cb342") if float(c.player["energy"]) > 30 else Color("#e53935")
-	top_labels["cart"].text = "🛒 %.0f/%.0f kg" % [pb.inventory.weight_in("carrinho", c.catalog), c.carry_capacity()]
-	top_labels["rep"].text = "⭐ %.0f" % pb.reputation
-	top_labels["share"].text = "Feira hoje: %s" % Money.pct(float(c.market_share_today().get(pb.id, 0.0)), 0)
+	var wicons := {"sol": "sun", "nublado": "cloud", "calor": "heat", "chuva": "rain"}
+	var wid: String = wicons.get(c.weather.get("id", ""), "sun")
+	if top_icons["weather"].get_meta("id", "") != wid:
+		top_icons["weather"].texture = Art.icon(wid)
+		top_icons["weather"].set_meta("id", wid)
+	top_labels["weather"].text = str(c.weather.get("name", ""))
+	energy_bar.size.x = 72.0 * clampf(float(c.player["energy"]) / 100.0, 0.0, 1.0)
+	energy_bar.color = Color("#a6d94a") if float(c.player["energy"]) > 30 else Color("#ff7a5c")
+	top_labels["cart"].text = "%.0f/%.0f kg" % [pb.inventory.weight_in("carrinho", c.catalog), c.carry_capacity()]
+	top_labels["rep"].text = "%.0f" % pb.reputation
+	top_labels["share"].text = "Feira %s" % Money.pct(float(c.market_share_today().get(pb.id, 0.0)), 0)
 	for i in range(speed_buttons.size()):
 		(speed_buttons[i] as Button).set_pressed_no_signal(i == Game.speed_index)
 	close_day_btn.disabled = not Game.can_close_day()
@@ -218,43 +262,52 @@ func _update_hud() -> void:
 	if Game.speed_index == 0:
 		st = "⏸ PAUSADO  ·  " + st
 	status_label.text = st
-	if world and world.player and world.player.current_target and is_instance_valid(world.player.current_target):
-		prompt_label.text = "[E] " + str(world.player.current_target.get_interact_label())
+	var busy := current_panel != null or not dialogue_current.is_empty() or paused_menu
+	if not busy and world and world.player and world.player.current_target and is_instance_valid(world.player.current_target):
+		var txt := str(world.player.current_target.get_interact_label())
+		if prompt_label.text != txt:
+			prompt_label.text = txt
+			prompt_box.reset_size()
+		prompt_box.visible = true
+		var vs := get_viewport().get_visible_rect().size
+		prompt_box.position = Vector2(roundf((vs.x - prompt_box.size.x) / 2.0), vs.y - 190)
 	else:
-		prompt_label.text = ""
+		prompt_box.visible = false
 
 
 func _refresh_tracker() -> void:
 	UIKit.clear(tracker)
-	tracker.add_child(UIKit.label("Missões (J)", 16, UIKit.WOOD_DARK, true))
+	tracker.add_child(UIKit.icon_label("pin", "Missões (J)", 16, UIKit.WOOD_DARK, true, 2))
 	for id in Game.campaign.quests.get("active", []):
 		var q: Dictionary = QuestService.QUESTS[id]
 		tracker.add_child(UIKit.label(("★ " if q.get("main", false) else "● ") + str(q["title"]), 16, UIKit.BLUE, true))
-		var d := UIKit.wrap_label(str(q["desc"]), 14, UIKit.INK, 370)
+		var d := UIKit.wrap_label(str(q["desc"]), 16, UIKit.INK, 380)
 		tracker.add_child(d)
+
+
+const TOAST_ICONS := {"ok": "check", "error": "cross", "warn": "alert", "story": "booklet", "info": "pin"}
 
 
 func _toast(text: String, kind: String) -> void:
 	if not hud.visible:
 		return
 	var p := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = {"ok": Color("#2e7d32"), "error": Color("#c62828"), "story": Color("#6a1b9a"), "warn": Color("#ef6c00")}.get(kind, Color("#37474f"))
-	sb.bg_color.a = 0.93
-	sb.set_corner_radius_all(6)
-	sb.content_margin_left = 12
-	sb.content_margin_right = 12
-	sb.content_margin_top = 6
-	sb.content_margin_bottom = 6
-	p.add_theme_stylebox_override("panel", sb)
+	p.add_theme_stylebox_override("panel", UIKit._sbt(Art.ui("cardboard"), 9, 12, 8, 14, 10))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l := UIKit.wrap_label(text, 16, Color.WHITE, 470)
-	p.add_child(l)
+	var h := UIKit.hbox(8)
+	p.add_child(h)
+	h.add_child(UIKit.icon(TOAST_ICONS.get(kind, "pin"), 3))
+	var col: Color = {"ok": Color("#1f5a1f"), "error": Color("#8f1d16"), "story": Color("#4a1f6a"), "warn": Color("#7a3a06")}.get(kind, UIKit.INK)
+	var l := UIKit.wrap_label(text, 16, col, 450)
+	h.add_child(l)
 	toasts.add_child(p)
-	while toasts.get_child_count() > 6:
+	while toasts.get_child_count() > 5:
 		toasts.get_child(0).queue_free()
 		toasts.remove_child(toasts.get_child(0))
+	p.pivot_offset = Vector2(270, 20)
+	p.scale = Vector2(0.9, 0.9)
 	var tw := create_tween()
+	tw.tween_property(p, "scale", Vector2.ONE, 0.12)
 	tw.tween_interval(4.5)
 	tw.tween_property(p, "modulate:a", 0.0, 0.6)
 	tw.tween_callback(p.queue_free)
@@ -331,10 +384,23 @@ func _build_dialogue() -> void:
 	dialogue_box.position = Vector2(-500, -260)
 	dialogue_box.visible = false
 	root.add_child(dialogue_box)
+	var hb := UIKit.hbox(18)
+	dialogue_box.add_child(hb)
+	var pframe := PanelContainer.new()
+	pframe.add_theme_stylebox_override("panel", UIKit._sbt(Art.ui("board"), 9, 9, 9, 9, 9))
+	pframe.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var portrait := TextureRect.new()
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	portrait.custom_minimum_size = Vector2(14 * 6, 21 * 6)
+	pframe.add_child(portrait)
+	hb.add_child(pframe)
+	dialogue_box.set_meta("portrait", portrait)
+	dialogue_box.set_meta("pframe", pframe)
 	var v := UIKit.vbox(10)
-	dialogue_box.add_child(v)
+	hb.add_child(v)
 	var speaker := UIKit.label("", 24, UIKit.WOOD_DARK, true)
-	var text := UIKit.wrap_label("", 20, UIKit.INK, 960)
+	var text := UIKit.wrap_label("", 20, UIKit.INK, 860)
 	var choices := UIKit.hbox(12)
 	v.add_child(speaker)
 	v.add_child(text)
@@ -360,6 +426,10 @@ func show_dialogue(d: Dictionary) -> void:
 func _render_dialogue() -> void:
 	var pages: Array = dialogue_current.get("pages", [""])
 	(dialogue_box.get_meta("speaker") as Label).text = str(dialogue_current.get("speaker", ""))
+	var who := _speaker_look(str(dialogue_current.get("speaker", "")))
+	(dialogue_box.get_meta("pframe") as Control).visible = who != ""
+	if who != "":
+		(dialogue_box.get_meta("portrait") as TextureRect).texture = (Art.person(PersonDraw.look_of(who))[0] as Array)[0]
 	(dialogue_box.get_meta("text") as Label).text = str(pages[dialogue_page])
 	var choices: HBoxContainer = dialogue_box.get_meta("choices")
 	UIKit.clear(choices)
@@ -371,6 +441,14 @@ func _render_dialogue() -> void:
 	else:
 		choices.add_child(UIKit.button("Continuar (E)" if not last else "Fechar (E)", _advance_dialogue))
 		choices.add_child(UIKit.label("  %d/%d" % [dialogue_page + 1, pages.size()], 15, UIKit.MUTED))
+
+
+## Retrato do personagem que fala (vazio = narração/placas).
+func _speaker_look(speaker: String) -> String:
+	for k in [["Cida", "cida"], ["Tonhão", "tonhao"], ["Augusto", "augusto"], ["Jorge", "seu_jorge"], ["Fátima", "emporio_fatima"]]:
+		if speaker.contains(k[0]):
+			return k[1]
+	return ""
 
 
 func _advance_dialogue() -> void:
@@ -402,25 +480,46 @@ func _end_dialogue(choice: String) -> void:
 func _build_haggle() -> void:
 	haggle_box = PanelContainer.new()
 	haggle_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	haggle_box.position = Vector2(-330, -330)
-	haggle_box.custom_minimum_size = Vector2(660, 0)
+	haggle_box.position = Vector2(-390, -360)
+	haggle_box.custom_minimum_size = Vector2(780, 0)
 	haggle_box.visible = false
 	root.add_child(haggle_box)
 	var v := UIKit.vbox(8)
 	haggle_box.add_child(v)
-	var l := UIKit.wrap_label("", 20, UIKit.INK, 620)
-	v.add_child(l)
-	var h := UIKit.hbox(12)
-	h.add_child(UIKit.button("Aceitar (Y)", func() -> void: _answer_haggle(true)))
-	h.add_child(UIKit.button("Recusar (N)", func() -> void: _answer_haggle(false)))
+	var top := UIKit.hbox(12)
+	var pic := UIKit.icon("haggle", 4)
+	top.add_child(pic)
+	var l := UIKit.wrap_label("", 16, UIKit.INK, 660)
+	top.add_child(l)
+	v.add_child(top)
+	var h := UIKit.hbox(10)
+	var yes := UIKit.button("Aceitar (Y)", func() -> void: _answer_haggle("accept"))
+	yes.icon = Art.icon_x("check", 2)
+	h.add_child(yes)
+	var counter := UIKit.button("Meio a meio (C)", func() -> void: _answer_haggle("counter"))
+	counter.icon = Art.icon_x("haggle", 2)
+	h.add_child(counter)
+	var no := UIKit.button("Recusar (N)", func() -> void: _answer_haggle("refuse"))
+	no.icon = Art.icon_x("cross", 2)
+	h.add_child(no)
 	var pbar := ProgressBar.new()
-	pbar.custom_minimum_size = Vector2(240, 14)
+	pbar.custom_minimum_size = Vector2(150, 15)
 	pbar.show_percentage = false
 	pbar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color("#d8642a")
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color("#e3cc98")
+	bg.border_color = Color("#2b1b17")
+	bg.set_border_width_all(3)
+	pbar.add_theme_stylebox_override("fill", fill)
+	pbar.add_theme_stylebox_override("background", bg)
 	h.add_child(pbar)
 	v.add_child(h)
 	haggle_box.set_meta("text", l)
 	haggle_box.set_meta("timer", pbar)
+	haggle_box.set_meta("pic", pic)
+	haggle_box.set_meta("counter", counter)
 
 
 func _on_haggle(req: Dictionary) -> void:
@@ -436,22 +535,28 @@ func _next_haggle() -> void:
 			haggle_current = r
 			haggle_deadline = Time.get_ticks_msec() / 1000.0 + 9.0
 			var pct := 1.0 - float(r["price"]) / float(r["list_price"])
-			(haggle_box.get_meta("text") as Label).text = "%s quer %d %s de %s.\n\"Faz por %s o %s?\" (preço: %s, desconto de %s)" % [
+			(haggle_box.get_meta("text") as Label).text = "%s quer %d %s de %s.
+\"Faz por %s o %s?\" (plaquinha: %s, desconto de %s)" % [
 				r["name"], int(r["qty"]), r["unit"], str(r["product"]).to_lower(), Money.fmt(int(r["price"])), r["unit"], Money.fmt(int(r["list_price"])), Money.pct(pct, 0)]
+			(haggle_box.get_meta("pic") as TextureRect).texture = Art.product(str(r.get("product_id", "")))
+			(haggle_box.get_meta("counter") as Button).text = "Meio a meio: %s (C)" % Money.fmt(int(r.get("counter", r["price"])))
 			haggle_box.visible = true
 			return
 	haggle_current = {}
 	haggle_box.visible = false
 
 
-func _answer_haggle(accepted: bool) -> void:
+## choice: "accept", "refuse" ou "counter" (bool aceito por compatibilidade).
+func _answer_haggle(choice: Variant) -> void:
 	if haggle_current.is_empty():
 		return
+	if choice is bool:
+		choice = "accept" if choice else "refuse"
 	var a: Node = haggle_current["agent"]
 	haggle_current = {}
 	haggle_box.visible = false
 	if is_instance_valid(a):
-		a.resolve_haggle(accepted)
+		a.resolve_haggle(choice)
 	_next_haggle()
 
 
@@ -496,6 +601,10 @@ func _on_game_event(type: String, data: Dictionary) -> void:
 			_toast("Meio-dia: começou a xepa. Os caçadores de pechincha chegaram.", "info")
 		"FEIRA_CLOSED":
 			_toast("A feira acabou. Encerre o dia para ver o resultado.", "info")
+		"COMPETITOR_PRICE_WAR":
+			_toast("%s está perdendo freguesia e baixou os preços. Confira a concorrência (M)." % data.get("name", ""), "warn")
+		"COMPETITOR_UPGRADE":
+			_toast("%s investiu: %s." % [data.get("name", ""), data.get("upgrade", "")], "info")
 		"BUSINESS_CLOSED":
 			_toast("%s fechou as portas (%s)." % [data.get("name", ""), data.get("reason", "")], "story")
 		"STORY":
@@ -648,53 +757,135 @@ func show_main_menu() -> void:
 	haggle_current = {}
 	haggle_queue.clear()
 	UIKit.clear(menu_layer)
-	var bg := ColorRect.new()
+	# fundo: tecido de chita escurecido, toldo no alto e calçada de pedra embaixo
+	var bg := TextureRect.new()
+	bg.texture = Art.tile("chita")
+	bg.stretch_mode = TextureRect.STRETCH_TILE
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color("#2b1d14")
 	menu_layer.add_child(bg)
-	var stripes := Control.new()
-	stripes.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	stripes.custom_minimum_size.y = 120
-	stripes.draw.connect(func() -> void:
-		for i in range(40):
-			stripes.draw_rect(Rect2(i * 60, 0, 60, 110), Color("#c0392b") if i % 2 == 0 else Color("#f5ecd7"))
-		for i in range(80):
-			stripes.draw_circle(Vector2(i * 30 + 15, 110), 15, Color("#c0392b") if (i / 2) % 2 == 0 else Color("#f5ecd7")))
-	menu_layer.add_child(stripes)
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.12, 0.07, 0.05, 0.62)
+	menu_layer.add_child(dim)
+	var beam := ColorRect.new()
+	beam.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	beam.offset_bottom = 18
+	beam.color = Color("#5e3a1c")
+	menu_layer.add_child(beam)
+	var valance := TextureRect.new()
+	valance.texture = Art.ui("toldo", Color("#d63c2f"))
+	valance.stretch_mode = TextureRect.STRETCH_TILE
+	valance.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	valance.offset_top = 18
+	valance.offset_bottom = 18 + valance.texture.get_height()
+	valance.offset_right = -960
+	valance.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	valance.scale = Vector2(2, 2)
+	menu_layer.add_child(valance)
+	var street := TextureRect.new()
+	street.texture = Art.tile("cobble")
+	street.stretch_mode = TextureRect.STRETCH_TILE
+	street.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	street.offset_top = -96
+	menu_layer.add_child(street)
+	var curb := ColorRect.new()
+	curb.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	curb.offset_top = -102
+	curb.offset_bottom = -96
+	curb.color = Color("#2b1b17")
+	menu_layer.add_child(curb)
+	# personagens na calçada
+	var cast := [["cida", 150, 0], ["player", 290, 0], ["tonhao", -330, 0], ["seu_jorge", -190, 0]]
+	for c in cast:
+		var frames: Dictionary = Art.person(PersonDraw.look_of(c[0]))
+		var tr := TextureRect.new()
+		tr.texture = (frames[0] as Array)[0]
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+		var sz: Vector2 = tr.texture.get_size() * 7
+		var right: bool = int(c[1]) < 0
+		tr.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT if right else Control.PRESET_BOTTOM_LEFT)
+		tr.offset_left = float(c[1])
+		tr.offset_right = float(c[1]) + sz.x
+		tr.offset_top = -60 - sz.y
+		tr.offset_bottom = -60
+		menu_layer.add_child(tr)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.offset_top = 40
+	center.offset_bottom = -60
 	menu_layer.add_child(center)
-	var v := UIKit.vbox(16)
+	var v := UIKit.vbox(14)
 	center.add_child(v)
-	var t := UIKit.label("FEIRA LIVRE TYCOON", 72, Color("#ffcc80"), true)
+	# letreiro de madeira com o logotipo
+	var frame := PanelContainer.new()
+	var fsb := StyleBoxFlat.new()
+	fsb.bg_color = Color("#2b1b17")
+	fsb.set_content_margin_all(6)
+	frame.add_theme_stylebox_override("panel", fsb)
+	var board := PanelContainer.new()
+	var wsb := StyleBoxTexture.new()
+	wsb.texture = Art.tile("wood")
+	wsb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
+	wsb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
+	wsb.content_margin_left = 48
+	wsb.content_margin_right = 48
+	wsb.content_margin_top = 18
+	wsb.content_margin_bottom = 18
+	board.add_theme_stylebox_override("panel", wsb)
+	frame.add_child(board)
+	var lv := UIKit.vbox(2)
+	board.add_child(lv)
+	var t := UIKit.shadow(UIKit.label("FEIRA LIVRE", 96, Color("#fff1c9"), true), 6)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
-	var st := UIKit.label("Da primeira barraca ao maior conglomerado de feiras do Brasil.", 22, Color("#efe3c8"))
+	lv.add_child(t)
+	var ribbon := PanelContainer.new()
+	var rsb := StyleBoxFlat.new()
+	rsb.bg_color = Color("#d63c2f")
+	rsb.border_color = Color("#2b1b17")
+	rsb.set_border_width_all(4)
+	rsb.content_margin_left = 24
+	rsb.content_margin_right = 24
+	rsb.content_margin_top = 2
+	rsb.content_margin_bottom = 4
+	ribbon.add_theme_stylebox_override("panel", rsb)
+	ribbon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var t2 := UIKit.shadow(UIKit.label("·  T Y C O O N  ·", 40, Color("#f7d046"), true), 3)
+	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ribbon.add_child(t2)
+	lv.add_child(ribbon)
+	var fc := CenterContainer.new()
+	fc.add_child(frame)
+	v.add_child(fc)
+	var prow := UIKit.hbox(6)
+	prow.alignment = BoxContainer.ALIGNMENT_CENTER
+	for pid in ["tomate", "banana", "alface", "abacaxi", "laranja", "cenoura", "ovos", "queijo", "mamao", "cebola", "maca"]:
+		prow.add_child(UIKit.product_icon(pid, 4))
+	v.add_child(prow)
+	var st := UIKit.shadow(UIKit.label("Da primeira barraca ao maior conglomerado de feiras do Brasil.", 24, Color("#fff1c9")))
 	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(st)
-	var ch := UIKit.label("Capítulo 1 — A feira resiste  ·  protótipo 0.1", 18, Color("#bcaaa4"))
+	var ch := UIKit.shadow(UIKit.label("Capítulo 1 — A feira resiste", 16, Color("#f7d046"), true))
 	ch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(ch)
-	v.add_child(Control.new())
 	var bb := UIKit.vbox(10)
 	bb.alignment = BoxContainer.ALIGNMENT_CENTER
-	var nb := UIKit.button("Nova campanha", func() -> void: request_new_game.emit(), 360)
-	nb.add_theme_font_size_override("font_size", 24)
+	var nb := UIKit.icon_button("stall", "Nova campanha", func() -> void: request_new_game.emit(), 400)
 	bb.add_child(nb)
-	var cb := UIKit.button("Continuar", func() -> void: request_continue.emit(), 360)
-	cb.add_theme_font_size_override("font_size", 24)
+	var cb := UIKit.icon_button("play", "Continuar", func() -> void: request_continue.emit(), 400)
 	cb.disabled = not Game.has_save()
 	bb.add_child(cb)
-	var ob := UIKit.button("Opções", func() -> void: _show_options(show_main_menu), 360)
-	ob.add_theme_font_size_override("font_size", 24)
+	var ob := UIKit.icon_button("menu", "Opções", func() -> void: _show_options(show_main_menu), 400)
 	bb.add_child(ob)
-	var qb := UIKit.button("Sair", func() -> void: get_tree().quit(), 360)
-	qb.add_theme_font_size_override("font_size", 24)
+	var qb := UIKit.icon_button("cross", "Sair", func() -> void: get_tree().quit(), 400)
 	bb.add_child(qb)
+	for b in [nb, cb, ob, qb]:
+		(b as Button).add_theme_font_size_override("font_size", Art.fs(24))
+		(b as Button).custom_minimum_size.y = 54
 	var cc := CenterContainer.new()
 	cc.add_child(bb)
 	v.add_child(cc)
-	var foot := UIKit.label("São Bento do Cerrado, dezembro de 2026. Uma enchente, uma dívida e uma banca de feira.", 16, Color("#a1887f"))
+	var foot := UIKit.shadow(UIKit.label("São Bento do Cerrado, dezembro de 2026. Uma enchente, uma dívida e uma banca de feira.", 16, Color("#e8d8b8")))
 	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(foot)
 
@@ -825,6 +1016,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if event.is_action("haggle_no"):
 			_answer_haggle(false)
+			get_viewport().set_input_as_handled()
+			return
+		if event.is_action("haggle_counter"):
+			_answer_haggle("counter")
 			get_viewport().set_input_as_handled()
 			return
 	if not dialogue_current.is_empty():

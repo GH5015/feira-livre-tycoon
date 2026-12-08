@@ -39,9 +39,11 @@ func _ready() -> void:
 	entities.y_sort_enabled = true
 	add_child(entities)
 	_build_walls()
+	_build_trees()
 	_build_stalls()
 	_build_npcs()
 	_build_player()
+	_build_overlays()
 	EventBus.time_tick.connect(_on_tick)
 	EventBus.game_event.connect(_on_game_event)
 	_refresh_story_npcs()
@@ -56,7 +58,7 @@ func _build_walls() -> void:
 	_wall(Rect2(c.position.x, c.end.y - 16, 330, 16))
 	_wall(Rect2(c.position.x + 480, c.end.y - 16, c.size.x - 480, 16))
 	_wall(Rect2(400, 260, 260, 34))           # balcão
-	_wall(Rect2(700, 330, 220, 70))           # caminhão
+	_wall(Rect2(772, 388, 116, 36))           # kombi
 	# limites do mundo
 	var w := GroundScript.WORLD
 	_wall(Rect2(-40, -40, w.size.x + 80, 40))
@@ -74,6 +76,85 @@ func _wall(r: Rect2) -> void:
 	body.position = r.get_center()
 	body.add_child(shape)
 	add_child(body)
+
+
+## Mangueiras, ipês e palmeiras como sprites no y-sort (o jogador passa por trás da copa).
+func _build_trees() -> void:
+	var trng := RandomNumberGenerator.new()
+	trng.seed = 1977
+	var blocked: Array[Rect2] = [
+		GroundScript.AVENUE.grow(60), GroundScript.FEIRA.grow(110), GroundScript.CEASA.grow(70),
+		Rect2(1160, 690, 140, 1060), Rect2(440, 480, 160, 120), Rect2(1300, 120, 2100, 230),
+		Rect2(140, 1370, 1200, 230), Rect2(1240, 640, 200, 160), Rect2(1560, 400, 400, 120),
+	]
+	var kinds := ["mangueira", "mangueira", "ipe_amarelo", "mangueira", "ipe_roxo"]
+	var placed: Array[Vector2] = []
+	var tries := 0
+	while placed.size() < 46 and tries < 2000:
+		tries += 1
+		var p := Vector2(trng.randf_range(40, GroundScript.WORLD.size.x - 40), trng.randf_range(90, GroundScript.WORLD.size.y - 20))
+		var ok := true
+		for r in blocked:
+			if r.has_point(p):
+				ok = false
+				break
+		for q in placed:
+			if q.distance_to(p) < 150:
+				ok = false
+				break
+		if not ok:
+			continue
+		placed.append(p)
+		_add_prop(Art.sprite(kinds[placed.size() % kinds.size()], placed.size() % 4), p, 16.0)
+	for p in [Vector2(1220, 760), Vector2(3270, 760), Vector2(1220, 1300), Vector2(3270, 1300)]:
+		_add_prop(Art.sprite("palm"), p, 10.0)
+
+
+func _add_prop(tex: Texture2D, pos: Vector2, trunk_radius: float) -> void:
+	var s := Sprite2D.new()
+	s.texture = tex
+	s.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	s.scale = Vector2(Art.PX, Art.PX)
+	s.centered = true
+	s.offset = Vector2(0, -tex.get_height() / 2.0 + 1)
+	s.position = pos
+	entities.add_child(s)
+	if trunk_radius > 0:
+		var body := StaticBody2D.new()
+		var shape := CollisionShape2D.new()
+		var circ := CircleShape2D.new()
+		circ.radius = trunk_radius
+		shape.shape = circ
+		body.position = pos + Vector2(0, -6)
+		body.add_child(shape)
+		add_child(body)
+
+
+## Bandeirinhas sobre a rua da feira e a seta de objetivo (camadas acima das entidades).
+func _build_overlays() -> void:
+	var flags := Bandeirinhas.new()
+	flags.z_index = 5
+	add_child(flags)
+	var layer := CanvasLayer.new()
+	layer.layer = 1
+	add_child(layer)
+	var wp := QuestPointer.new()
+	wp.world = self
+	layer.add_child(wp)
+
+
+## Destino da missão principal atual no mapa (Vector2.INF quando não há).
+func quest_target() -> Dictionary:
+	var c := Game.campaign
+	if c == null:
+		return {}
+	if QuestService.is_active(c, "q_heranca") and cida.visible:
+		return {"pos": cida.global_position, "label": "Dona Cida"}
+	if QuestService.is_active(c, "q_ceasa"):
+		return {"pos": tonhao.global_position + Vector2(0, 95), "label": "CEASA"}
+	if QuestService.is_active(c, "q_montar") or QuestService.is_active(c, "q_freguesia"):
+		return {"pos": player_stall().front_pos(), "label": "Sua banca"}
+	return {}
 
 
 func _build_stalls() -> void:
@@ -116,13 +197,13 @@ func _setup_stall_interaction(sv: StallView) -> void:
 		if sv.owner_npc == null:
 			var n := NPCActor.new()
 			n.display_name = b.owner_name.split(" (")[0]
-			n.shirt = b.color.lightened(0.2)
-			n.hat = Color("#f5f5f5") if b.id != "vertice" else Color("#1b1b2f")
-			n.has_hat = b.id != "vertice"
-			n.skin = PersonDraw.SKINS[hash(b.id) % PersonDraw.SKINS.size()]
+			n.look = PersonDraw.look_of(b.id)
+			if n.look.is_empty():
+				n.look = SpriteBook.random_look(rng, b.color.lightened(0.2))
 			n.facing = Vector2(0, 1 if sv.facing_down else -1)
-			n.position = Vector2(-70, -30 if sv.facing_down else 30)
+			n.position = Vector2(-55, -22 if sv.facing_down else 22)
 			n.show_name = false
+			n.draw_body = false
 			sv.add_child(n)
 			sv.owner_npc = n
 
@@ -130,10 +211,9 @@ func _setup_stall_interaction(sv: StallView) -> void:
 func _build_npcs() -> void:
 	tonhao = NPCActor.new()
 	tonhao.display_name = "Seu Tonhão"
-	tonhao.shirt = Color("#e67e22")
-	tonhao.hat = Color("#3e2723")
-	tonhao.skin = Color("#8d5524")
+	tonhao.look = PersonDraw.look_of("tonhao")
 	tonhao.position = Vector2(530, 240)
+	tonhao.show_name = false
 	entities.add_child(tonhao)
 	var counter := InteractPoint.new()
 	counter.position = Vector2(530, 335)
@@ -144,9 +224,7 @@ func _build_npcs() -> void:
 
 	cida = NPCActor.new()
 	cida.display_name = "Dona Cida"
-	cida.shirt = Color("#e84393")
-	cida.hat = Color("#dfe6e9")
-	cida.skin = Color("#c68642")
+	cida.look = PersonDraw.look_of("cida")
 	cida.position = SPOTS["top_3"] + Vector2(150, 70)
 	entities.add_child(cida)
 	var ci := InteractPoint.new()
@@ -158,9 +236,7 @@ func _build_npcs() -> void:
 
 	augusto = NPCActor.new()
 	augusto.display_name = "Augusto Valença"
-	augusto.shirt = Color("#1b1b2f")
-	augusto.has_hat = false
-	augusto.skin = Color("#ffdbac")
+	augusto.look = PersonDraw.look_of("augusto")
 	augusto.position = SPOTS["top_3"] + Vector2(-120, 90)
 	augusto.visible = false
 	entities.add_child(augusto)
@@ -175,10 +251,8 @@ func _build_npcs() -> void:
 	var phone_draw := Node2D.new()
 	phone_draw.position = phone.position
 	phone_draw.draw.connect(func() -> void:
-		phone_draw.draw_rect(Rect2(-14, -40, 28, 40), Color("#f39c12"))
-		phone_draw.draw_circle(Vector2(0, -40), 18, Color("#e67e22"))
-		phone_draw.draw_rect(Rect2(-3, -6, 6, 10), Color("#555555"))
-		PersonDraw.label(phone_draw, Vector2(0, 20), "Orelhão", 13, Color.WHITE))
+		Art.draw_sprite(phone_draw, Art.sprite("orelhao"), Vector2(0, 6))
+		Art.draw_text(phone_draw, Vector2(0, -60), "Orelhão", 16, Color("#fff1c9")))
 	entities.add_child(phone_draw)
 
 

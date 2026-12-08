@@ -15,7 +15,7 @@ func _initialize() -> void:
 		"test_sale_flow", "test_sale_requires_display_and_stock", "test_expiry_posts_loss",
 		"test_market_share", "test_demand_reacts_to_price", "test_ai_restocks_and_prices",
 		"test_freight_delivery_arrives", "test_day_close_report", "test_save_load_roundtrip",
-		"test_simulated_week", "test_debt_payment_and_quests", "test_epilogue_and_vertice_retreat",
+		"test_simulated_week", "test_debt_payment_and_quests", "test_epilogue_and_vertice_retreat", "test_ai_invests_and_price_war",
 	]
 	for t in tests:
 		_current = t
@@ -330,3 +330,23 @@ func test_epilogue_and_vertice_retreat() -> void:
 	QuestService.check(c)
 	check(QuestService.is_done(c, "q_vertice"), "missão Fora, Vértice! concluída")
 	check(consistent(c), "consistente após a retirada")
+
+
+func test_ai_invests_and_price_war() -> void:
+	var c := new_campaign()
+	var jorge := c.get_business("seu_jorge")
+	jorge.ledger.post(c.now, "Aporte de teste", [{"account": "caixa", "debit": 500000}, {"account": "capital", "credit": 500000}])
+	jorge.ai["history"] = [{"day": 0, "revenue": 10000, "cash": 0}, {"day": 0, "revenue": 10000, "cash": 0}, {"day": 0, "revenue": 10000, "cash": 0}]
+	var mk_before := float((jorge.ai.get("markups", {}) as Dictionary).get("tomate", jorge.ai.get("markup", 1.5)))
+	jorge.ai["markups"] = {"tomate": mk_before}
+	var cash_before := jorge.cash()
+	CompetitorAI.evening(c, jorge)
+	check(jorge.has_upgrade("toldo"), "IA com caixa sobrando comprou o toldo")
+	check(jorge.cash() < cash_before, "investimento saiu do caixa")
+	check(str(jorge.ai.get("mode", "")) == "guerra de preços", "queda de vendas aciona guerra de preços")
+	check(float(jorge.ai["markups"]["tomate"]) < mk_before, "margem caiu na guerra de preços")
+	var found := false
+	for e in c.outbox:
+		found = found or e["type"] == "COMPETITOR_PRICE_WAR"
+	check(found, "evento de guerra de preços emitido")
+	check(consistent(c), "consistente após investimento da IA")

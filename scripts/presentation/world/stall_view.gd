@@ -4,7 +4,7 @@ extends Node2D
 ## Toda a economia (preço, estoque, venda) fica no domínio — aqui só há posição, fila e desenho.
 
 const W := 230.0
-const D := 112.0
+const D := 126.0
 const MAX_QUEUE := 6
 
 var business_id := ""
@@ -18,9 +18,11 @@ var owner_npc: NPCActor = null
 var helper_npcs: Array = []
 var interact: InteractPoint
 var _t := 0.0
+var deco_look: Dictionary = {}
 
 
 func _ready() -> void:
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	interact = InteractPoint.new()
 	interact.position = Vector2(0, _dir() * (D / 2.0 + 36))
 	interact.radius = 95.0
@@ -171,16 +173,17 @@ func sync_helpers() -> void:
 			(helper_npcs.pop_back() as Node).queue_free()
 		while helper_npcs.size() < emps.size():
 			var n := NPCActor.new()
-			n.shirt = Color("#2d7dd2")
-			n.hat = Color("#f5f5f5")
-			n.skin = PersonDraw.SKINS[helper_npcs.size() % PersonDraw.SKINS.size()]
+			n.look = PersonDraw.look_of("helper")
+			n.look["skin"] = PersonDraw.SKINS[(helper_npcs.size() * 2 + 1) % PersonDraw.SKINS.size()]
+			n.draw_body = false
+			n.show_name = false
 			n.facing = Vector2(0, _dir())
 			add_child(n)
 			helper_npcs.append(n)
 		for i in range(helper_npcs.size()):
 			var n: NPCActor = helper_npcs[i]
 			n.display_name = emps[i].name
-			n.position = Vector2(-50 + i * 100, -_dir() * 30)
+			n.position = Vector2(30 + i * 60, -_dir() * 22)
 			n.visible = Game.campaign.minute_of_day() < int(Game.config.get("feira_close", 780)) + 30
 	if owner_npc:
 		owner_npc.visible = b.active
@@ -191,14 +194,34 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+const PX := 3.0
+const INK := Color("#2b1b17")
+const CREAM := Color("#f6ecd6")
+
+
+func _box(r: Rect2, fill: Color) -> void:
+	draw_rect(r, INK)
+	draw_rect(r.grow(-PX), fill)
+
+
+func _geom() -> Dictionary:
+	var dir := _dir()
+	var td := D * 0.62
+	var cd := D - td
+	var table := Rect2(-W / 2, (D / 2 - td if dir > 0 else -D / 2), W, td)
+	var canopy := Rect2(-W / 2 - 9, (-D / 2 - 12 if dir > 0 else D / 2 - cd + 6), W + 18, cd + 6)
+	return {"table": table, "canopy": canopy}
+
+
 func _draw() -> void:
 	var dir := _dir()
-	var front_y := dir * D / 2.0
-	# sombra
-	draw_rect(Rect2(-W / 2 + 6, -D / 2 + 8, W, D), Color(0, 0, 0, 0.18))
+	var g := _geom()
+	var table: Rect2 = g["table"]
+	var canopy: Rect2 = g["canopy"]
+	draw_rect(Rect2(-W / 2 + 9, -D / 2 + 12, W, D), Color(0, 0, 0, 0.2))
 	if deco_kind == "vago":
 		_draw_dashed_rect(Rect2(-W / 2, -D / 2, W, D), Color(1, 1, 1, 0.6))
-		PersonDraw.label(self, Vector2(0, 6), deco_name, 16, Color(1, 1, 1, 0.85))
+		Art.draw_text(self, Vector2(0, 8), deco_name, 16, Color(1, 1, 1, 0.9))
 		return
 	var b := business()
 	var canopy_color := Color("#c0392b")
@@ -206,73 +229,126 @@ func _draw() -> void:
 	if b:
 		canopy_color = b.color if b.active else Color(0.45, 0.45, 0.45)
 		title = b.name if b.active else b.name + " (fechada)"
-	# mesa (60% da frente) e toldo (40% de trás)
-	var td := D * 0.6
-	var cd := D - td
-	var table := Rect2(-W / 2, (D / 2 - td if dir > 0 else -D / 2), W, td)
-	var canopy := Rect2(-W / 2 - 6, (-D / 2 - 6 if dir > 0 else D / 2 - cd), W + 12, cd + 6)
-	draw_rect(table, Color("#8b5a2b"))
-	draw_rect(table.grow(-4), Color("#a0703f"))
-	var stripes := 8
-	for i in range(stripes):
-		var c := canopy_color if i % 2 == 0 else Color(0.97, 0.95, 0.9)
-		var sw := canopy.size.x / stripes
-		draw_rect(Rect2(canopy.position.x + i * sw, canopy.position.y, sw, canopy.size.y), c)
-	draw_rect(canopy, Color(0, 0, 0, 0.35), false, 2.0)
-	# borda ondulada do toldo
-	var edge_y := canopy.position.y + (canopy.size.y if dir > 0 else 0.0)
-	for i in range(stripes * 2):
-		var x := canopy.position.x + (i + 0.5) * canopy.size.x / (stripes * 2)
-		draw_circle(Vector2(x, edge_y), canopy.size.x / (stripes * 4), canopy_color if (i / 2) % 2 == 0 else Color(0.97, 0.95, 0.9))
-	var title_y := (canopy.position.y - 8) if dir > 0 else (canopy.end.y + 22)
-	PersonDraw.label(self, Vector2(0, title_y), title, 16, Color("#fff3c4"))
+	elif deco_kind != "":
+		canopy_color = {"pastel": Color("#f2a63a"), "caldo": Color("#4a9a3a"), "flores": Color("#e84393"), "utilidades": Color("#3d7fd6"), "temperos": Color("#b55a1c")}.get(deco_kind, canopy_color)
+	_draw_canopy(canopy, canopy_color, dir)
+	if dir > 0:
+		_draw_sellers(b)
+		_draw_table(table, dir)
+	else:
+		_draw_table(table, dir)
+		_draw_sellers(b)
 	if b:
 		_draw_products(b, table)
 		if b.xepa:
-			_tag(Vector2(W / 2 - 30, table.position.y + 8), "XEPA!", Color("#e74c3c"))
+			_tag_box(Vector2(W / 2 - 34, table.position.y - 4), "XEPA!", Color("#e04a35"))
 		if b.attraction_until > Game.campaign.now:
+			var front_y := dir * D / 2.0
 			for i in range(3):
-				var r := 20.0 + fmod(_t * 60.0 + i * 30.0, 90.0)
-				draw_arc(Vector2(0, front_y), r + 40, PI * (0.15 if dir > 0 else 1.15), PI * (0.85 if dir > 0 else 1.85), 24, Color(1, 0.85, 0.2, 1.0 - r / 110.0), 3.0)
-		if b.is_player() and Game.campaign.is_feira_open():
-			var att := attendants()
-			if att == 0:
-				_tag(Vector2(-W / 2 + 70, table.position.y + table.size.y + (14 if dir > 0 else -22)), "SEM ATENDIMENTO", Color("#c0392b"))
+				var rr := 20.0 + fmod(_t * 60.0 + i * 30.0, 90.0)
+				draw_arc(Vector2(0, front_y), rr + 40, PI * (0.15 if dir > 0 else 1.15), PI * (0.85 if dir > 0 else 1.85), 24, Color(1, 0.85, 0.2, 1.0 - rr / 110.0), 3.0)
+		if b.is_player() and Game.campaign.is_feira_open() and attendants() == 0:
+			_tag_box(Vector2(0, table.position.y + table.size.y + (24 if dir > 0 else -14)), "SEM ATENDIMENTO", Color("#e04a35"))
 	else:
 		_draw_deco(table)
+	_draw_title(title, canopy, dir)
+
+
+func _draw_canopy(c: Rect2, color: Color, dir: float) -> void:
+	# postes
+	for x in [c.position.x + 9, c.end.x - 15]:
+		draw_rect(Rect2(x, c.get_center().y, 6, D * 0.55 * dir), Color("#5e3a1c"))
+	draw_rect(c.grow(PX), INK)
+	var stripes := 10
+	var sw := c.size.x / stripes
+	for i in range(stripes):
+		var col := color if i % 2 == 0 else CREAM
+		draw_rect(Rect2(c.position.x + i * sw, c.position.y, sw, c.size.y), col)
+		draw_rect(Rect2(c.position.x + i * sw, c.position.y, sw, PX * 2), col.lightened(0.2))
+	# sanefa ondulada (para o lado do freguês)
+	var edge_y := c.end.y if dir > 0 else c.position.y
+	for i in range(stripes * 2):
+		var col := color if (i / 2) % 2 == 0 else CREAM
+		var x := c.position.x + i * sw / 2.0
+		var hh := 9.0
+		var r := Rect2(x + 3, edge_y if dir > 0 else edge_y - hh, sw / 2.0 - 3, hh)
+		draw_rect(r.grow(PX * 0.5), INK)
+		draw_rect(r, col.darkened(0.1))
+
+
+func _draw_table(t: Rect2, dir: float) -> void:
+	draw_rect(t.grow(PX), INK)
+	draw_texture_rect(Art.tile("wood"), t, true)
+	# frente da mesa (lado do freguês) com pés
+	var fy := t.end.y if dir > 0 else t.position.y - 12
+	_box(Rect2(t.position.x, fy, t.size.x, 12), Color("#6b4426"))
+	for x in [t.position.x + 9, t.end.x - 18]:
+		draw_rect(Rect2(x, fy + (12 if dir > 0 else -9), 9, 9), INK)
+
+
+func _draw_sellers(b: Business) -> void:
+	var dir := _dir()
+	var facing := Vector2(0, dir)
+	if b and owner_npc and owner_npc.visible:
+		PersonDraw.draw_actor(self, owner_npc.position, owner_npc.look, facing, 0.0, owner_npc.bob())
+	for n in helper_npcs:
+		if (n as NPCActor).visible:
+			PersonDraw.draw_actor(self, n.position, n.look, facing, 0.0, n.bob())
+	if b == null and deco_kind != "" and deco_kind != "vago":
+		if deco_look.is_empty():
+			var rng := RandomNumberGenerator.new()
+			rng.seed = hash(deco_name)
+			deco_look = SpriteBook.random_look(rng)
+			deco_look["apron"] = true
+		var bob := -3.0 if int(_t * 1.3 + hash(deco_name) % 3) % 2 == 0 else 0.0
+		PersonDraw.draw_actor(self, Vector2(-50, -dir * 22), deco_look, facing, 0.0, bob)
+
+
+func _draw_title(title: String, c: Rect2, dir: float) -> void:
+	var w := Art.text_width(title, 16, true) + 24
+	var y := c.position.y - 22 if dir > 0 else c.end.y + 4
+	var r := Rect2(-w / 2.0, y, w, 27)
+	_box(r, Color("#8a5a32"))
+	draw_rect(Rect2(r.position.x + PX, r.position.y + PX, r.size.x - 2 * PX, PX), Color("#b07a40"))
+	Art.draw_text(self, Vector2(0, r.position.y + 20), title, 16, Color("#fff1c9"), true)
 
 
 func _draw_products(b: Business, table: Rect2) -> void:
 	var slots := b.effective_slots()
 	var per_row := int(ceil(slots / 2.0))
-	var cw := (table.size.x - 16) / per_row
-	var ch := (table.size.y - 10) / 2.0
+	var cw := (table.size.x - 12) / per_row
+	var ch := (table.size.y - 9) / 2.0
 	for i in range(slots):
 		var row := i / per_row
 		var col := i % per_row
-		var r := Rect2(table.position.x + 8 + col * cw + 2, table.position.y + 5 + row * ch + 1, cw - 4, ch - 2)
-		draw_rect(r, Color("#5d3a1a"))
+		var r := Rect2(table.position.x + 6 + col * cw + 2, table.position.y + 5 + row * ch + 1, cw - 4, ch - 3)
+		_box(r, Color("#b07a40"))
+		draw_rect(Rect2(r.position.x + PX, r.get_center().y, r.size.x - 2 * PX, PX), Color("#7a4a26"))
 		if i >= b.display.size():
 			continue
 		var pid: String = b.display[i]
 		var p := Game.catalog.get_product(pid)
 		var q := b.inventory.qty(pid, "banca")
 		if p == null or q <= 0:
-			draw_rect(r.grow(-3), Color(0.25, 0.18, 0.1))
+			draw_rect(r.grow(-PX), Color(0.2, 0.13, 0.08, 0.85))
 			continue
-		var dots := clampi(int(ceil(q / 2.0)), 1, 10)
 		var fresh := b.inventory.next_quality(pid, "banca", Game.campaign.now)
-		var col_p := p.color.lerp(Color("#6b5b3e"), clampf(0.75 - fresh, 0.0, 0.6))
-		for d in range(dots):
-			var dx := r.position.x + 7 + (d % 5) * (r.size.x - 12) / 4.5
-			var dy := r.position.y + 6 + (d / 5) * (r.size.y - 22) / 1.5
-			draw_circle(Vector2(dx, dy), minf(r.size.x, r.size.y) * 0.15, col_p)
+		var tint := Color.WHITE.lerp(Color("#8a7a50"), clampf(0.8 - fresh, 0.0, 0.7))
+		var tex := Art.product(pid)
+		var full := float(q) / float(maxi(p.pack, 1))
+		var n := 1 if full < 0.34 else (2 if full < 0.8 else 3)
+		var isz := 27.0
+		var spots := [Vector2(r.position.x + 3, r.position.y - 6), Vector2(r.position.x + r.size.x - isz - 3, r.position.y - 6), Vector2(r.get_center().x - isz / 2.0, r.position.y - 12)]
+		for k in range(n):
+			draw_texture_rect(tex, Rect2(spots[k], Vector2(isz, isz)), false, tint)
+		# plaquinha de papelão com o preço escrito à mão
 		var price := b.price_of(pid, Game.campaign.xepa_discount())
-		var font := ThemeDB.fallback_font
 		var txt := Money.fmt(price).replace("R$ ", "")
-		var tag := Rect2(r.position.x + 1, r.end.y - 14, minf(r.size.x - 2, 44), 13)
-		draw_rect(tag, Color(1, 1, 1, 0.9))
-		draw_string(font, Vector2(tag.position.x + 2, tag.end.y - 2), txt, HORIZONTAL_ALIGNMENT_LEFT, tag.size.x, 12, Color("#1b1b1b"))
+		var tw := Art.text_width(txt, 16) + 9
+		var tag := Rect2(r.end.x - tw + 3, r.end.y - 15, tw, 21)
+		draw_rect(tag.grow(PX * 0.67), INK)
+		draw_rect(tag, Color("#e8c48a") if not b.xepa else Color("#ffd9cf"))
+		draw_string(Art.font, Vector2(tag.position.x + 5, tag.end.y - 3), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, Art.fs(16), Color("#2b1b17") if not b.xepa else Color("#b02418"))
 
 
 func _draw_deco(table: Rect2) -> void:
@@ -280,31 +356,44 @@ func _draw_deco(table: Rect2) -> void:
 	rng.seed = hash(deco_kind)
 	match deco_kind:
 		"pastel":
-			draw_circle(table.get_center() + Vector2(-40, 0), 20, Color("#333333"))
-			draw_circle(table.get_center() + Vector2(-40, 0), 16, Color("#d4a017"))
+			_box(Rect2(table.position.x + 18, table.position.y + 12, 54, 42), Color("#5d5650"))
+			draw_rect(Rect2(table.position.x + 24, table.position.y + 18, 42, 30), Color("#d9a11a"))
 			for i in range(6):
-				draw_rect(Rect2(table.position.x + 120 + (i % 3) * 30, table.position.y + 8 + (i / 3) * 18, 24, 12), Color("#e8b04a"))
+				var pr := Rect2(table.position.x + 100 + (i % 3) * 36, table.position.y + 12 + (i / 3) * 24, 30, 18)
+				_box(pr, Color("#f2c060"))
+				draw_rect(Rect2(pr.position.x + 6, pr.position.y + 6, 3, 3), Color("#c98d1a"))
 		"caldo":
-			draw_rect(Rect2(table.position.x + 20, table.position.y + 8, 60, 30), Color("#7f8c8d"))
-			for i in range(10):
-				draw_line(Vector2(table.position.x + 100 + i * 10, table.position.y + 6), Vector2(table.position.x + 104 + i * 10, table.end.y - 6), Color("#6aa84f"), 4.0)
+			_box(Rect2(table.position.x + 18, table.position.y + 9, 60, 48), Color("#9a907e"))
+			draw_rect(Rect2(table.position.x + 30, table.position.y + 18, 36, 9), Color("#5d5650"))
+			for i in range(12):
+				var x := table.position.x + 96 + i * 9
+				_box(Rect2(x, table.position.y + 6, 6, table.size.y - 12), Color("#6aa84f"))
 		"flores":
-			for i in range(30):
-				var cols := [Color("#e84393"), Color("#fdcb6e"), Color("#ffffff"), Color("#d63031"), Color("#a29bfe")]
-				draw_circle(Vector2(rng.randf_range(table.position.x + 10, table.end.x - 10), rng.randf_range(table.position.y + 8, table.end.y - 8)), 5, cols[i % cols.size()])
+			var cols := [Color("#e84393"), Color("#f7d046"), Color("#fff6e0"), Color("#e04a35"), Color("#9a5bc4")]
+			for i in range(16):
+				var c := Vector2(rng.randf_range(table.position.x + 15, table.end.x - 15), rng.randf_range(table.position.y + 12, table.end.y - 12))
+				draw_rect(Rect2(c - Vector2(6, 6), Vector2(12, 12)), INK)
+				draw_rect(Rect2(c - Vector2(3, 6), Vector2(6, 12)), cols[i % cols.size()])
+				draw_rect(Rect2(c - Vector2(6, 3), Vector2(12, 6)), cols[i % cols.size()])
+				draw_rect(Rect2(c - Vector2(1.5, 1.5), Vector2(3, 3)), Color("#f7d046"))
 		"utilidades":
+			var cols := [Color("#74b9ff"), Color("#dfe6e9"), Color("#fab1a0"), Color("#55efc4")]
 			for i in range(8):
-				draw_rect(Rect2(table.position.x + 12 + i * 26, table.position.y + 10, 20, 26), [Color("#74b9ff"), Color("#dfe6e9"), Color("#fab1a0"), Color("#55efc4")][i % 4])
+				_box(Rect2(table.position.x + 12 + i * 26, table.position.y + 12, 21, 30), cols[i % 4])
 		"temperos":
+			var cols := [Color("#e17055"), Color("#fdcb6e"), Color("#d35400"), Color("#6ab04c"), Color("#b55a1c")]
 			for i in range(10):
-				draw_circle(Vector2(table.position.x + 18 + i * 20, table.get_center().y), 8, [Color("#e17055"), Color("#fdcb6e"), Color("#d35400"), Color("#6ab04c")][i % 4])
+				var x := table.position.x + 12 + (i % 5) * 42
+				var y := table.position.y + 9 + (i / 5) * 33
+				_box(Rect2(x, y, 33, 27), Color("#dcc08a"))
+				draw_rect(Rect2(x + 6, y + 3, 21, 12), cols[i % cols.size()])
 
 
-func _tag(pos: Vector2, text: String, color: Color) -> void:
-	var font := ThemeDB.fallback_font
-	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-	draw_rect(Rect2(pos - Vector2(w / 2 + 6, 14), Vector2(w + 12, 19)), color)
-	draw_string(font, pos - Vector2(w / 2, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
+func _tag_box(pos: Vector2, text: String, color: Color) -> void:
+	var w := Art.text_width(text, 16, true) + 18
+	var r := Rect2(pos.x - w / 2.0, pos.y - 21, w, 27)
+	_box(r, color)
+	Art.draw_text(self, Vector2(pos.x, pos.y - 1), text, 16, Color.WHITE, true, true, Color(0, 0, 0, 0))
 
 
 func _draw_dashed_rect(r: Rect2, c: Color) -> void:
@@ -312,6 +401,6 @@ func _draw_dashed_rect(r: Rect2, c: Color) -> void:
 	for i in range(4):
 		var a: Vector2 = pts[i]
 		var bpt: Vector2 = pts[i + 1]
-		var n := int(a.distance_to(bpt) / 14.0)
+		var n := int(a.distance_to(bpt) / 15.0)
 		for k in range(0, n, 2):
-			draw_line(a.lerp(bpt, float(k) / n), a.lerp(bpt, float(k + 1) / n), c, 2.0)
+			draw_line(a.lerp(bpt, float(k) / n), a.lerp(bpt, float(k + 1) / n), c, 3.0)

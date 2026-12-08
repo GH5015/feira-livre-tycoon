@@ -27,7 +27,7 @@ func refresh() -> void:
 	if in_person:
 		var neg: Dictionary = s.negotiated.get(pb.id, {})
 		var tried_today := int(neg.get("day", -1)) == c().day()
-		var nb := UIKit.button("🤝 Pechinchar com %s" % s.npc, _negotiate)
+		var nb := UIKit.icon_button("haggle", "Pechinchar com %s" % s.npc, _negotiate)
 		nb.disabled = tried_today or not open_now
 		deals.add_child(nb)
 	if nd > 0.0:
@@ -49,7 +49,7 @@ func refresh() -> void:
 		var it: Dictionary = s.items[pid]
 		var pack_price := s.pack_price(p, c().month(), pb.id, c().day())
 		var n := int(qty.get(pid, 1))
-		g.add_child(UIKit.swatch(p.color))
+		g.add_child(UIKit.product_icon(pid, 2))
 		var name_l := UIKit.label(p.name, 17)
 		name_l.tooltip_text = "Origem: %s\nValidade: %s\nPeso por %s: %.2f kg" % [p.origin, Clock.duration(p.shelf_life_minutes), p.unit, p.weight]
 		name_l.mouse_filter = Control.MOUSE_FILTER_STOP

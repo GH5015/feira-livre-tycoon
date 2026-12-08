@@ -16,11 +16,11 @@ var stall: StallView = null
 var tried: Dictionary = {}     ## product_id -> [business_id]
 var wait := 0
 var exit_pos := Vector2.ZERO
-var shirt := Color.GRAY
-var skin := Color("#e0ac69")
-var hat := Color("#ffffff")
-var has_hat := false
+var look: Dictionary = {}
 var facing := Vector2.RIGHT
+var thought_icon: Texture2D = null
+var thought_icon2: Texture2D = null
+var thought_until := 0.0
 var walk_phase := 0.0
 var bubble_text := ""
 var bubble_until := 0.0
@@ -36,16 +36,22 @@ func setup(w: Node, s: Dictionary, profile: CustomerProfile, spawn: Vector2, exi
 	shopper = s
 	position = spawn
 	exit_pos = exit_point
-	shirt = profile.color.lightened(rng.randf_range(-0.15, 0.15))
-	skin = PersonDraw.SKINS[rng.randi_range(0, PersonDraw.SKINS.size() - 1)]
-	has_hat = rng.randf() < 0.35
-	hat = [Color("#ffffff"), Color("#2c3e50"), Color("#e8c872"), Color("#c0392b")][rng.randi_range(0, 3)]
+	look = SpriteBook.random_look(rng, profile.color.lightened(rng.randf_range(-0.12, 0.12)))
 	path = [Vector2(spawn.x + (140 if spawn.x < 2000 else -140), LANE_Y + rng.randf_range(-40, 40))]
 
 
 func say(text: String, seconds: float = 2.2) -> void:
 	bubble_text = text
 	bubble_until = Time.get_ticks_msec() / 1000.0 + seconds
+	thought_until = 0.0
+
+
+## Balão de pensamento com ícones: o que quer comprar e como reagiu (preço, frescor, satisfação).
+func think(pid: String, reaction: String = "", seconds: float = 2.2) -> void:
+	thought_icon = Art.product(pid) if pid != "" else null
+	thought_icon2 = Art.icon(reaction) if reaction != "" else null
+	thought_until = Time.get_ticks_msec() / 1000.0 + seconds
+	bubble_until = 0.0
 
 
 func _process(delta: float) -> void:
@@ -158,6 +164,8 @@ func choose_next() -> void:
 			continue
 		stall = best["view"]
 		state = S.TO_STALL
+		if randf() < 0.5:
+			think(pid, "", 1.8)
 		var front := stall.front_pos()
 		path = [Vector2(front.x + randf_range(-30, 30), LANE_Y + randf_range(-35, 35)), front + Vector2(randf_range(-50, 50), 0)]
 		return
@@ -196,7 +204,10 @@ func _shop_step() -> void:
 		var ev := DemandModel.evaluate(c, shopper, b, pid, 0)
 		if not ev.has("utility"):
 			if ev.get("reason", "") == "qualidade baixa":
-				say(["Tá murcho isso aí...", "Já viu dias melhores, hein?"][randi() % 2])
+				if randf() < 0.5:
+					say(["Tá murcho isso aí...", "Já viu dias melhores, hein?"][randi() % 2])
+				else:
+					think(pid, "angry")
 				_mark_tried(pid, b.id)
 			continue
 		if ev["ok"]:
@@ -207,34 +218,60 @@ func _shop_step() -> void:
 			haggled = true
 			if b.is_player() and _serving_by == "player" and stall.player_attending():
 				state = S.HAGGLE
-				_pending = {"pid": pid, "ev": ev, "price": hp}
+				_pending = {"pid": pid, "ev": ev, "price": hp, "list_price": int(ev["price"])}
 				var p := c.catalog.get_product(pid)
 				say("Faz por %s?" % Money.fmt(hp))
-				EventBus.haggle_requested.emit({"agent": self, "name": shopper["name"], "product": p.name, "unit": p.unit, "price": hp, "list_price": int(ev["price"]), "qty": int(ev["qty"])})
+				EventBus.haggle_requested.emit({"agent": self, "name": shopper["name"], "product": p.name, "product_id": pid, "unit": p.unit, "price": hp, "list_price": int(ev["price"]), "counter": counter_price(), "qty": int(ev["qty"])})
 				return
 			var accept_ratio := 0.9 if b.is_player() else 0.92
 			if hp >= int(ev["price"]) * accept_ratio:
 				_buy(pid, int(ev["qty"]), hp, ev, true)
 				continue
-		say(["Tá caro, hein!", "Vou ver ali do lado.", "Nossa, que preço!"][randi() % 3])
+		if randf() < 0.45:
+			say(["Tá caro, hein!", "Vou ver ali do lado.", "Nossa, que preço!"][randi() % 3])
+		else:
+			think(pid, "pricey")
 		_mark_tried(pid, b.id)
 	_finish_stall()
 
 
-## Resposta do jogador à pechincha.
-func resolve_haggle(accepted: bool) -> void:
+## Contraproposta "meio a meio" entre o preço da plaquinha e a oferta do cliente.
+func counter_price() -> int:
+	if _pending.is_empty():
+		return 0
+	return Money.round_to((int(_pending["list_price"]) + int(_pending["price"])) / 2, 10)
+
+
+## Resposta do jogador à pechincha: "accept", "refuse" ou "counter".
+func resolve_haggle(choice: Variant) -> void:
 	if state != S.HAGGLE or _pending.is_empty():
 		return
+	if choice is bool:
+		choice = "accept" if choice else "refuse"
 	state = S.SERVING
 	var pid: String = _pending["pid"]
-	if accepted:
-		_buy(pid, int(_pending["ev"]["qty"]), int(_pending["price"]), _pending["ev"], true)
-		say("Deus lhe pague!")
-	else:
-		say("Então vou ver em outra banca.")
-		_mark_tried(pid, stall.business_id)
-		if Game.campaign:
-			Game.campaign.player["xp"] = int(Game.campaign.player.get("xp", 0)) + 1
+	match str(choice):
+		"accept":
+			_buy(pid, int(_pending["ev"]["qty"]), int(_pending["price"]), _pending["ev"], true)
+			say("Deus lhe pague!")
+		"counter":
+			var cp := counter_price()
+			var wtp := float(_pending["ev"].get("wtp", _pending["price"]))
+			var loyal := DemandModel.loyalty_of(Game.campaign, shopper["profile_id"], stall.business_id) if Game.campaign else 0.0
+			var tolerance := wtp * (1.0 + randf_range(0.0, 0.12) + maxf(loyal, 0.0) * 0.08)
+			if float(cp) <= tolerance:
+				_buy(pid, int(_pending["ev"]["qty"]), cp, _pending["ev"], true)
+				say(["Fechado, meio a meio!", "Tá bom, vai...", "Negócio fechado!"][randi() % 3])
+				if Game.campaign:
+					Game.campaign.player["xp"] = int(Game.campaign.player.get("xp", 0)) + 2
+			else:
+				say(["Aí não dá, freguês.", "Deixa pra próxima.", "Muito salgado!"][randi() % 3])
+				_mark_tried(pid, stall.business_id)
+		_:
+			say("Então vou ver em outra banca.")
+			_mark_tried(pid, stall.business_id)
+			if Game.campaign:
+				Game.campaign.player["xp"] = int(Game.campaign.player.get("xp", 0)) + 1
 	_pending = {}
 	_shop_step()
 
@@ -245,7 +282,10 @@ func _buy(pid: String, qty: int, price: int, ev: Dictionary, was_haggled: bool) 
 		(shopper["done"] as Array).append(pid)
 		bought_here = true
 		var p := Game.catalog.get_product(pid)
-		say(["Vou levar!", "Que beleza!", "Me vê %d %s de %s" % [qty, p.unit, p.name.to_lower()], "Tá fresquinho!"][randi() % 4])
+		if was_haggled or randf() < 0.4:
+			say(["Vou levar!", "Que beleza!", "Me vê %d %s de %s" % [qty, p.unit, p.name.to_lower()], "Tá fresquinho!"][randi() % 4])
+		else:
+			think(pid, "heart" if price <= int(ev.get("ref", price)) else "happy")
 	Game.flush()
 
 
@@ -263,9 +303,19 @@ func _finish_stall() -> void:
 
 
 func _draw() -> void:
-	PersonDraw.draw_person(self, Vector2.ZERO, shirt, skin, hat, facing, 0.95, walk_phase, has_hat)
+	PersonDraw.draw_actor(self, Vector2.ZERO, look, facing, walk_phase)
+	var now := Time.get_ticks_msec() / 1000.0
+	var head := PersonDraw.HEAD_Y
+	# paciência na fila: barrinha que esvazia (verde → vermelho)
+	if state == S.QUEUE and stall and is_instance_valid(stall):
+		var patience := 5.0 if stall.attendants() == 0 else 14.0
+		var left := clampf(1.0 - wait / patience, 0.0, 1.0)
+		var r := Rect2(-18, head - 12, 36, 9)
+		draw_rect(r, SpriteBook.OUTLINE)
+		draw_rect(Rect2(r.position + Vector2(3, 3), Vector2((r.size.x - 6) * left, 3)), Color("#a6d94a").lerp(Color("#e04a35"), 1.0 - left))
 	if state == S.HAGGLE:
-		draw_circle(Vector2(0, -52), 9, Color("#f1c40f"))
-		draw_string(ThemeDB.fallback_font, Vector2(-4, -47), "$", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.BLACK)
-	if bubble_text != "" and Time.get_ticks_msec() / 1000.0 < bubble_until:
-		PersonDraw.bubble(self, Vector2(0, -40), bubble_text, 14)
+		draw_texture_rect(Art.icon("cash"), Rect2(-18, head - 42, 36, 36), false)
+	elif bubble_text != "" and now < bubble_until:
+		PersonDraw.bubble(self, Vector2(0, head), bubble_text)
+	elif thought_icon and now < thought_until:
+		Art.draw_bubble(self, Vector2(0, head), "", thought_icon, 16, thought_icon2)

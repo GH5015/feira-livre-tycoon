@@ -31,7 +31,10 @@ static func register_outcome(c: Campaign, shopper: Dictionary, business_id: Stri
 	var b := c.get_business(business_id)
 	if b == null:
 		return
-	b.reputation = clampf(b.reputation + (satisfaction - 0.5) * 0.25, 0.0, 100.0)
+	# Retornos decrescentes: perto de 100 fica difícil subir; perto de 0, difícil cair mais.
+	var delta := (satisfaction - 0.5) * 0.25
+	delta *= clampf((100.0 - b.reputation) / 50.0, 0.0, 1.0) if delta > 0.0 else clampf(b.reputation / 50.0, 0.0, 1.0)
+	b.reputation = clampf(b.reputation + delta, 0.0, 100.0)
 	var pid: String = shopper["profile_id"]
 	var l: Dictionary = c.loyalty.get(pid, {})
 	l[business_id] = clampf(float(l.get(business_id, 0.0)) + (satisfaction - 0.5) * 0.06, -0.5, 1.0)

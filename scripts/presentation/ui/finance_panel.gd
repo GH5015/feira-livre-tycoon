@@ -1,7 +1,7 @@
 extends GameWindow
 ## Painel financeiro (F): DRE, balanço, indicadores, dívida e lançamentos rastreáveis.
 
-var period := 0   ## 0 hoje, 1 ontem, 2 acumulado
+var period := 0   ## 0 hoje, 1 ontem, 2 acumulado, 3 histórico (gráfico)
 
 
 func refresh() -> void:
@@ -9,10 +9,13 @@ func refresh() -> void:
 	title_label.text = "Finanças — %s" % pb.name
 	UIKit.clear(content)
 	var sel := UIKit.hbox(6)
-	var names := ["Hoje", "Ontem", "Desde o início"]
-	for i in range(3):
+	var names := ["Hoje", "Ontem", "Desde o início", "Histórico"]
+	for i in range(4):
 		sel.add_child(UIKit.button(("▶ " if i == period else "") + names[i], func() -> void: period = i; refresh()))
 	content.add_child(sel)
+	if period == 3:
+		_history(pb)
+		return
 	var day := c().day()
 	var from_at := Clock.day_start(day)
 	var to_at := c().now + 1
@@ -117,3 +120,79 @@ func _pay(amount: int) -> void:
 	if r.get("ok", false):
 		EventBus.notify("Pagou %s à Cooperativa. Restam %s." % [Money.fmt(r["paid"]), Money.fmt(r["remaining"])], "ok")
 	refresh()
+
+
+## Histórico diário (últimos 14 dias fechados): faturamento, resultado e participação na feira.
+func _history(pb: Business) -> void:
+	var days: Array = []
+	for h in c().market_history:
+		days.append(h)
+	days = days.slice(maxi(0, days.size() - 14))
+	if days.is_empty():
+		content.add_child(UIKit.label("Feche o primeiro dia para ver o histórico.", 18, UIKit.MUTED))
+		return
+	var rows: Array = []
+	var top := 1
+	for h in days:
+		var d := int(h["day"])
+		var dre := pb.ledger.income_statement(Clock.day_start(d), Clock.day_start(d + 1))
+		var rev := int(dre["faturamento"])
+		var res := int(dre["resultado"])
+		var total := int(h["total"])
+		var share := float(int((h["sales"] as Dictionary).get(pb.id, 0))) / float(total) if total > 0 else 0.0
+		rows.append({"day": d, "rev": rev, "res": res, "share": share})
+		top = maxi(top, maxi(rev, absi(res)))
+	content.add_child(UIKit.label("Faturamento (laranja) e resultado (verde/vermelho) por dia · linha azul = participação na feira", 16, UIKit.MUTED))
+	var chart := Control.new()
+	chart.custom_minimum_size = Vector2(1100, 300)
+	chart.draw.connect(func() -> void: _draw_chart(chart, rows, top))
+	content.add_child(chart)
+	var g := UIKit.grid(5, 30, 2)
+	for t in ["Dia", "Faturamento", "Resultado", "Participação", "Margem"]:
+		g.add_child(UIKit.label(t, 15, UIKit.WOOD_DARK, true))
+	var rev_rows := rows.duplicate()
+	rev_rows.reverse()
+	for r in rev_rows.slice(0, 7):
+		g.add_child(UIKit.label("Dia %d" % r["day"], 15))
+		g.add_child(UIKit.label(Money.fmt(r["rev"]), 15))
+		g.add_child(UIKit.label(Money.fmt(r["res"]), 15, UIKit.money_color(r["res"])))
+		g.add_child(UIKit.label(Money.pct(r["share"], 0), 15, UIKit.BLUE))
+		g.add_child(UIKit.label(Money.pct(float(r["res"]) / float(r["rev"]), 0) if int(r["rev"]) > 0 else "-", 15, UIKit.MUTED))
+	content.add_child(g)
+
+
+func _draw_chart(ch: Control, rows: Array, top: int) -> void:
+	var w := ch.size.x
+	var h := ch.size.y
+	var pad_l := 70.0
+	var base := h * 0.72
+	var up := base - 16.0
+	var down := h - base - 22.0
+	var font := ch.get_theme_default_font()
+	ch.draw_line(Vector2(pad_l, base), Vector2(w - 50.0, base), Color(0.3, 0.2, 0.1, 0.6), 2.0)
+	ch.draw_string(font, Vector2(0, 20), Money.fmt(top).replace(",00", ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UIKit.MUTED)
+	ch.draw_string(font, Vector2(0, base + 5), "R$ 0", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UIKit.MUTED)
+	var pad_r := 50.0
+	ch.draw_string(font, Vector2(w - pad_r + 6, base - up + 5), "100%", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#1565c0"))
+	ch.draw_string(font, Vector2(w - pad_r + 6, base - up * 0.5 + 5), "50%", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#1565c0"))
+	ch.draw_dashed_line(Vector2(pad_l, base - up * 0.5), Vector2(w - pad_r, base - up * 0.5), Color(0.08, 0.4, 0.75, 0.25), 1.0, 6.0)
+	w -= pad_r
+	var slot := (w - pad_l) / float(maxi(rows.size(), 1))
+	var bw := minf(28.0, slot * 0.32)
+	var pts := PackedVector2Array()
+	for i in range(rows.size()):
+		var r: Dictionary = rows[i]
+		var x := pad_l + slot * (i + 0.5)
+		var rh := float(r["rev"]) / float(top) * up
+		ch.draw_rect(Rect2(x - bw - 2, base - rh, bw, rh), Color("#e67e22"))
+		var res := float(r["res"]) / float(top)
+		if res >= 0.0:
+			ch.draw_rect(Rect2(x + 2, base - res * up, bw, res * up), Color("#2e7d32"))
+		else:
+			ch.draw_rect(Rect2(x + 2, base, bw, minf(-res * up, down)), Color("#c62828"))
+		ch.draw_string(font, Vector2(x - 20, h - 4), "D%d" % r["day"], HORIZONTAL_ALIGNMENT_CENTER, 40, 13, UIKit.INK)
+		pts.append(Vector2(x, base - float(r["share"]) * up))
+	if pts.size() >= 2:
+		ch.draw_polyline(pts, Color("#1565c0"), 3.0, true)
+	for pt in pts:
+		ch.draw_circle(pt, 4.0, Color("#1565c0"))

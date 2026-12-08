@@ -40,7 +40,7 @@ func _help() -> void:
 	var lines := [
 		["WASD / setas", "Andar"], ["E", "Interagir (banca, Seu Tonhão, orelhão, pessoas)"],
 		["G", "Pregão: gritar ofertas perto da sua banca (atrai clientes, gasta energia)"],
-		["Y / N", "Aceitar / recusar pechincha de cliente"],
+		["Y / C / N", "Pechincha: aceitar · meio a meio (contraproposta) · recusar"],
 		["F", "Finanças (resultado, balanço, dívida)"], ["I", "Estoque por lote"],
 		["H", "Funcionários"], ["P", "Fornecedores (pedido por telefone)"],
 		["M", "Concorrência e preços da feira"], ["B", "Melhorias da banca"], ["J", "Missões"],
@@ -55,6 +55,14 @@ func _help() -> void:
 	content.add_child(UIKit.separator())
 	content.add_child(UIKit.wrap_label("O dia: CEASA abre às 04:00 e fecha às 11:00. A feira funciona das 07:00 às 13:00; depois das 12:00 é a xepa. Após as 13:00 encerre o dia para ver o relatório (às 20:00 ele fecha sozinho). Cliente só compra se houver alguém atendendo: você perto da banca ou um ajudante.", 16, UIKit.INK, 820))
 	content.add_child(UIKit.wrap_label("Clientes comparam preço, qualidade (frescor), reputação e fidelidade. Preço muito alto: vão ao vizinho ou pechincham. Mercadoria velha perde qualidade e vence — vira perda no balanço.", 16, UIKit.INK, 820))
+	content.add_child(UIKit.separator())
+	content.add_child(UIKit.label("Leia a freguesia pelos balões", 17, UIKit.WOOD_DARK, true))
+	var bal := UIKit.grid(2, 18, 6)
+	for row in [["heart", "Gostou do preço e comprou"], ["happy", "Comprou satisfeito"], ["pricey", "Achou caro — vai procurar o vizinho"], ["angry", "Mercadoria passada / sem o produto"], ["cash", "Quer pechinchar (Y / C / N)"]]:
+		bal.add_child(UIKit.icon(row[0], 3))
+		bal.add_child(UIKit.label(row[1], 16))
+	content.add_child(bal)
+	content.add_child(UIKit.wrap_label("A seta amarela aponta para o próximo objetivo da missão. Na fila, a barrinha sobre o freguês mostra a paciência: quando acaba, ele vai embora.", 16, UIKit.INK, 820))
 
 
 func _report() -> void:

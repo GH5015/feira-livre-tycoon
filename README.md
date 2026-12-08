@@ -21,7 +21,7 @@ um ciclo comercial completo e jogável numa feira, com economia rastreável de v
 | WASD / setas | Andar |
 | E | Interagir (banca, Seu Tonhão, orelhão, pessoas) |
 | G | Pregão (perto da sua banca — atrai fregueses, gasta energia) |
-| Y / N | Aceitar / recusar pechincha |
+| Y / C / N | Pechincha: aceitar · meio a meio (contraproposta) · recusar |
 | F · I · H · P · M · B · J | Finanças · Estoque · Funcionários · Fornecedores · Concorrência · Melhorias · Missões |
 | Espaço · 1–4 | Pausar · velocidade 1x/2x/4x/8x |
 | Roda do mouse | Zoom |
@@ -49,7 +49,12 @@ empréstimo de **R$ 2.000** da Cooperativa de Crédito e, com o joelho cansado, 
 ## Liberdades de design (adições ao GDD)
 
 - **Pregão** — gritar ofertas aumenta a atração da banca por 30 min (megafone dobra).
-- **Pechincha** — clientes pedem desconto; você tem 9 s para aceitar/recusar. Funcionários decidem sozinhos.
+- **Pechincha** — clientes pedem desconto; você tem 9 s para aceitar, recusar ou propor **meio a meio**
+  (C). A contraproposta pode fechar a venda por um preço melhor — ou o freguês larga o produto.
+  Funcionários decidem sozinhos.
+- **Leitura da freguesia** — balões mostram o que cada cliente procura e como reagiu (gostou, achou caro,
+  mercadoria passada); na fila, uma barrinha mostra a paciência restante.
+- **Seta de objetivo** — aponta para o próximo passo da missão (Dona Cida, CEASA, sua banca), com distância.
 - **Xepa** — depois do meio-dia, liga-se 40% de desconto para desovar perecível; caçadores de xepa aparecem.
 - **Atendimento físico** — cliente só compra se houver alguém na banca (você ou ajudante). Ir à CEASA
   durante a feira tem custo real: freguês perdido.
@@ -61,7 +66,34 @@ empréstimo de **R$ 2.000** da Cooperativa de Crédito e, com o joelho cansado, 
 - **Som procedural** — moedas, pregão, sino da feira, avisos e o burburinho que acompanha o movimento,
   todos sintetizados em código (sem arquivos de áudio). Volumes e tela cheia em **Opções**.
 - **Concorrentes com IA** (Seu Jorge, Dona Fátima, Vértice) que compram dos mesmos fornecedores, pagam
-  frete, precificam pelo custo, reagem a preços públicos, aprendem com sobra/falta e podem falir.
+  frete, precificam pelo custo, reagem a preços públicos, aprendem com sobra/falta (esgotou → compram
+  mais), entram em **guerra de preços** quando perdem freguesia, **investem em melhorias** quando sobra
+  caixa e podem falir.
+- **Reputação com retornos decrescentes** — subir de 80 para 90 é bem mais difícil que de 50 para 60.
+- **Histórico financeiro** — aba no painel F com gráfico diário de faturamento, resultado e participação.
+
+## Identidade visual — "feira de chita"
+
+Todo o visual é **pixel art gerada em código** (nenhum arquivo de imagem externo), em `scripts/presentation/art/`:
+
+- **Fonte própria "Feirante"** (`pixel_font.gd`) — bitmap 5×7 com acentos compostos do português
+  (á, ã, ç, ê, õ…) e símbolos do jogo (R$, ★, ⚠, →); a versão **negrito** é gerada por dilatação. Substitui
+  a fonte padrão do Godot em todo o jogo e é desenhada sempre em escala inteira para ficar nítida.
+- **SpriteBook** (`sprite_book.gd`) — 20 produtos (12×12), ~35 ícones de interface, personagens 14×21 com
+  3 direções e passos (pele, cabelo, chapéu de palha/boné/lenço, avental, saia), mangueiras, ipês amarelos
+  e roxos, palmeiras, Kombi, orelhão, pisos (paralelepípedo, calçada portuguesa, asfalto, madeira, telha,
+  chita) e as peças da UI (papel, lousa, papelão, botões, sanefa do toldo).
+- **Art** (autoload, `art.gd`) — cacheia tudo como textura e oferece desenho de texto, sprites, balões e 9-patch.
+- **Paleta quente** com contorno marrom-escuro `#2b1b17` e luz de cima à esquerda; 1 pixel de arte = 3 px.
+- Barracas com toldo listrado e sanefa, feirante atrás da mesa, caixotes com a mercadoria real empilhada
+  conforme o estoque (desbotada quando passada) e **plaquinhas de papelão** com o preço; bandeirinhas
+  balançando sobre a rua; HUD de viga de madeira com lousas, menu de chita e diálogos com retrato.
+
+Para regenerar as folhas de referência em `docs/art/`:
+
+```powershell
+godot --headless --path . -s res://tests/art_preview.gd
+```
 
 ## Arquitetura (TDD §3)
 
@@ -74,7 +106,7 @@ scripts/
   application/     PurchaseService, SaleService, ShoppingService, BusinessService, DayService,
                    QuestService, CampaignFactory
   infrastructure/  SaveRepository (JSON versionado, gravação atômica, backup, migração, verificação)
-  presentation/    Mundo desenhado proceduralmente, jogador, bancas, clientes, UI
+  presentation/    art/ (fonte, sprites e ícones gerados em código), mundo, jogador, bancas, clientes, UI
 data/              Conteúdo configurável: 20 produtos, 3 fornecedores, 10 perfis, 5 funcionários, balanceamento
 tests/             Testes unitários/integração, teste de fumaça da partida, simulação de balanceamento
 ```
@@ -98,7 +130,7 @@ godot --headless --fixed-fps 60 --path . -s res://tests/smoke_test.gd
 godot --headless --path . -s res://tests/balance_sim.gd
 ```
 
-- `run_tests.gd` — 88 verificações de regras econômicas, estoque, contabilidade, IA, save/load, uma semana simulada e o epílogo.
+- `run_tests.gd` — 94 verificações de regras econômicas, estoque, contabilidade, IA, save/load, uma semana simulada, o epílogo e as reações da IA.
 - `smoke_test.gd` — roda a partida real (cena, clientes visíveis, UI) por 5 dias, incluindo Augusto, Vértice e recarga.
 - `balance_sim.gd` — 20 dias com um jogador automático para calibrar dificuldade.
 

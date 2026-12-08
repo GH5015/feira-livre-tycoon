@@ -12,9 +12,8 @@ var input_enabled := true
 var current_target: Node = null
 var bubble_text := ""
 var bubble_until := 0.0
-var shirt := Color("#2d7dd2")
-var skin := Color("#c68642")
-var hat := Color("#e8c872")
+var look: Dictionary = PersonDraw.look_of("player")
+var _t := 0.0
 
 
 func _ready() -> void:
@@ -26,6 +25,10 @@ func _ready() -> void:
 	add_child(shape)
 	collision_layer = 1
 	collision_mask = 1
+
+
+func _process(delta: float) -> void:
+	_t += delta
 
 
 func _physics_process(delta: float) -> void:
@@ -75,8 +78,13 @@ func say(text: String, seconds: float = 2.5) -> void:
 
 
 func _draw() -> void:
-	PersonDraw.draw_person(self, Vector2.ZERO, shirt, skin, hat, facing, 1.1, walk_phase)
-	# indicador do jogador
-	draw_arc(Vector2(0, 4), 19, 0, TAU, 32, Color(1, 0.85, 0.2, 0.8), 2.0)
+	PersonDraw.draw_actor(self, Vector2.ZERO, look, facing, walk_phase)
+	# marcador do jogador: setinha amarela pulando sobre a cabeça
+	if bubble_text == "" or Time.get_ticks_msec() / 1000.0 >= bubble_until:
+		var y := PersonDraw.HEAD_Y - 6.0 - (3.0 if int(_t * 3.0) % 2 == 0 else 0.0)
+		for i in range(3):
+			draw_rect(Rect2(-9 + i * 3, y + i * 3, 18 - i * 6, 3), Color("#2b1b17"))
+		for i in range(2):
+			draw_rect(Rect2(-6 + i * 3, y + i * 3 - 3, 12 - i * 6, 3), Color("#f7d046"))
 	if bubble_text != "" and Time.get_ticks_msec() / 1000.0 < bubble_until:
-		PersonDraw.bubble(self, Vector2(0, -44), bubble_text, 16)
+		PersonDraw.bubble(self, Vector2(0, PersonDraw.HEAD_Y), bubble_text)

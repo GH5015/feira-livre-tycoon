@@ -76,6 +76,19 @@ static func buy_upgrade(c: Campaign, business_id: String, upgrade_id: String) ->
 	return {"ok": true}
 
 
+## Compra a melhoria só se, depois dela, o caixa ficar acima da reserva (usado pela IA).
+static func buy_upgrade_if_affordable(c: Campaign, business_id: String, upgrade_id: String, reserve: int) -> Dictionary:
+	var b := c.get_business(business_id)
+	for u in c.cfg("upgrades", []):
+		if u["id"] == upgrade_id:
+			if b.cash() - int(u["price"]) < reserve:
+				return {"ok": false, "reason": "reserva"}
+			var r := buy_upgrade(c, business_id, upgrade_id)
+			r["name"] = u["name"]
+			return r
+	return {"ok": false, "reason": "inexistente"}
+
+
 static func pay_debt(c: Campaign, business_id: String, amount: int) -> Dictionary:
 	var b := c.get_business(business_id)
 	var debt := b.ledger.balance("emprestimos")

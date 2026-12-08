@@ -148,7 +148,9 @@ static func evening(c: Campaign, b: Business) -> void:
 		last[pd.id] = lerpf(float(last.get(pd.id, s)), float(s), 0.5)
 		var mk := float(markups.get(pd.id, b.ai.get("markup", 1.5)))
 		if s > 0 and left == 0:
-			mk += 0.05
+			# Esgotou: houve demanda não atendida. Compra mais amanhã e sobe um pouco a margem.
+			last[pd.id] = minf(maxf(float(last[pd.id]), float(s) * 1.12), float(pd.pack) * float(b.ai.get("max_packs", 2.5)))
+			mk += 0.03
 		elif s + left > 0 and float(left) / float(s + left) > 0.5:
 			mk -= 0.04
 		markups[pd.id] = clampf(mk, 1.15, 2.2)
@@ -159,7 +161,52 @@ static func evening(c: Campaign, b: Business) -> void:
 	if history.size() > 30:
 		history = history.slice(history.size() - 30)
 	b.ai["history"] = history
+	_react_to_share(c, b, history)
+	_invest(c, b, history)
 	# Falência: sem caixa nem estoque para continuar
 	if b.cash() < 3000 and b.inventory.total_value() < 3000:
 		b.active = false
 		c.emit("BUSINESS_CLOSED", {"business_id": b.id, "name": b.name, "reason": "falência"})
+
+
+## Reação competitiva: perdendo vendas por vários dias, a IA corta margens e fica mais agressiva;
+## recuperando, volta aos poucos ao perfil original.
+static func _react_to_share(c: Campaign, b: Business, history: Array) -> void:
+	if history.size() < 4:
+		return
+	var recent := (int(history[-1]["revenue"]) + int(history[-2]["revenue"])) / 2
+	var before := (int(history[-3]["revenue"]) + int(history[-4]["revenue"])) / 2
+	var base_aggr := float(b.ai.get("base_aggressiveness", b.ai.get("aggressiveness", 0.5)))
+	b.ai["base_aggressiveness"] = base_aggr
+	var markups: Dictionary = b.ai.get("markups", {})
+	if before > 0 and recent < before * 0.85:
+		for pid in markups:
+			markups[pid] = clampf(float(markups[pid]) - 0.06, 1.15, 2.2)
+		b.ai["aggressiveness"] = minf(0.95, float(b.ai.get("aggressiveness", base_aggr)) + 0.15)
+		if str(b.ai.get("mode", "")) != "guerra de preços":
+			c.emit("COMPETITOR_PRICE_WAR", {"business_id": b.id, "name": b.name})
+		b.ai["mode"] = "guerra de preços"
+	else:
+		b.ai["aggressiveness"] = lerpf(float(b.ai.get("aggressiveness", base_aggr)), base_aggr, 0.3)
+		b.ai["mode"] = ""
+	b.ai["markups"] = markups
+
+
+## Investimento: com caixa sobrando (acima de uma reserva de giro), compra melhorias como o jogador.
+const AI_UPGRADE_ORDER := ["toldo", "expositor", "balanca", "isopor"]
+
+
+static func _invest(c: Campaign, b: Business, history: Array) -> void:
+	var avg_rev := 0
+	var n := mini(5, history.size())
+	for i in range(n):
+		avg_rev += int(history[history.size() - 1 - i]["revenue"])
+	avg_rev = avg_rev / maxi(n, 1)
+	var reserve := maxi(40000, avg_rev * 2)
+	for uid in AI_UPGRADE_ORDER:
+		if b.has_upgrade(uid):
+			continue
+		var r := BusinessService.buy_upgrade_if_affordable(c, b.id, uid, reserve)
+		if r.get("ok", false):
+			c.emit("COMPETITOR_UPGRADE", {"business_id": b.id, "name": b.name, "upgrade": r["name"]})
+		return
