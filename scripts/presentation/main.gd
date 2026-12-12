@@ -18,7 +18,8 @@ func _ready() -> void:
 
 
 func _new_game() -> void:
-	Game.new_campaign()
+	if not Game.new_campaign():
+		return
 	_build_world()
 	ui.show_dialogue({
 		"speaker": "São Bento do Cerrado — 1º de dezembro de 2026, 05:00",

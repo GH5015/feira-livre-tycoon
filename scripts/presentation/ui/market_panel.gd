@@ -20,8 +20,13 @@ const VERTICE_LINES := [
 ]
 
 
+func _init() -> void:
+	super._init()
+	listen_all_businesses = true   ## mostra preços e movimento dos concorrentes
+
+
 func refresh() -> void:
-	UIKit.clear(content)
+	clear_content()
 	var focus_id := str(context.get("business_id", ""))
 	if focus_id != "":
 		var fb := c().get_business(focus_id)
@@ -85,7 +90,7 @@ func refresh() -> void:
 				pg.add_child(UIKit.label(Money.fmt(p), 15, UIKit.GREEN if p == low else UIKit.INK, p == low))
 			else:
 				pg.add_child(UIKit.label("—", 15, UIKit.MUTED))
-	var sc := UIKit.scroll(300)
+	var sc := scroll_area("principal", 300)
 	sc.add_child(pg)
 	content.add_child(sc)
 	if not c().market_history.is_empty():

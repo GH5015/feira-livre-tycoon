@@ -6,7 +6,7 @@ var report: Dictionary = {}
 
 
 func refresh() -> void:
-	UIKit.clear(content)
+	clear_content()
 	match kind:
 		"quests":
 			_quests()

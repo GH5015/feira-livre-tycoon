@@ -10,7 +10,7 @@ func refresh() -> void:
 	var in_person := bool(context.get("in_person", false))
 	var pb := c().player_business()
 	title_label.text = s.name
-	UIKit.clear(content)
+	clear_content()
 	content.add_child(UIKit.wrap_label(s.description, 16, UIKit.MUTED, 900))
 	var info := UIKit.hbox(24)
 	info.add_child(UIKit.label("Caixa: %s" % Money.fmt(pb.cash()), 18, UIKit.GREEN, true))
@@ -61,12 +61,12 @@ func refresh() -> void:
 		var stock := int(it["stock"])
 		g.add_child(UIKit.label("%d cx" % stock, 16, UIKit.RED if stock < 3 else UIKit.INK))
 		var qb := UIKit.hbox(2)
-		qb.add_child(UIKit.button("-", func() -> void: qty[pid] = maxi(1, n - 1); refresh()))
+		qb.add_child(UIKit.button("-", func() -> void: qty[pid] = maxi(1, n - 1); rebuild()))
 		var ql := UIKit.label(str(n), 17)
 		ql.custom_minimum_size.x = 26
 		ql.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		qb.add_child(ql)
-		qb.add_child(UIKit.button("+", func() -> void: qty[pid] = mini(stock, n + 1); refresh()))
+		qb.add_child(UIKit.button("+", func() -> void: qty[pid] = mini(stock, n + 1); rebuild()))
 		g.add_child(qb)
 		g.add_child(UIKit.label(Money.fmt(pack_price * n), 16, UIKit.INK, true))
 		var bb := UIKit.hbox(4)
@@ -79,7 +79,7 @@ func refresh() -> void:
 		b2.tooltip_text = "Entrega na banca. Frete de %s por pedido." % Money.fmt(s.delivery_fee)
 		bb.add_child(b2)
 		g.add_child(bb)
-	var sc := UIKit.scroll(460)
+	var sc := scroll_area("principal", 460)
 	sc.add_child(g)
 	content.add_child(sc)
 	content.add_child(UIKit.label("Dica: passe o mouse no nome do produto para ver validade e origem. Verduras vencem em 2 dias!", 14, UIKit.MUTED))
@@ -95,7 +95,7 @@ func _buy(pid: String, n: int, mode: String) -> void:
 	else:
 		last_msg = str(r["reason"])
 		EventBus.notify(last_msg, "error")
-	refresh()
+	rebuild()
 
 
 func _negotiate() -> void:
@@ -107,4 +107,4 @@ func _negotiate() -> void:
 		last_msg = "%s: \"Tá bom, tá bom... %s de desconto hoje, só pra você!\"" % [s.npc, Money.pct(r["discount"], 0)]
 	else:
 		last_msg = "%s: \"Ih, hoje não dá, o frete subiu!\"" % s.npc
-	refresh()
+	rebuild()

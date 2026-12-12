@@ -86,16 +86,33 @@ func attendants() -> int:
 	return 2 if b.has_upgrade("balanca") else 1
 
 
-func service_minutes(by: String) -> float:
+## Minutos de atendimento. Para "employee", usa a velocidade de quem atende (`emp`);
+## sem `emp`, a do ajudante presente mais rápido.
+func service_minutes(by: String, emp: Employee = null) -> float:
 	var b := business()
 	var m := float(Game.config.get("service_minutes", 2.5))
 	if b and b.has_upgrade("balanca"):
 		m *= 0.65
 	if by == "employee":
-		var emps := present_employees()
-		if not emps.is_empty():
-			m *= emps[0].service_factor()
+		if emp == null:
+			emp = _free_employee([])
+		if emp:
+			m *= emp.service_factor()
 	return m
+
+
+## Ajudante presente mais rápido que não está atendendo ninguém (ou o mais rápido de todos).
+func _free_employee(busy_ids: Array) -> Employee:
+	var best: Employee = null
+	var best_any: Employee = null
+	for e in present_employees():
+		if best_any == null or e.service_factor() < best_any.service_factor():
+			best_any = e
+		if busy_ids.has(e.id):
+			continue
+		if best == null or e.service_factor() < best.service_factor():
+			best = e
+	return best if best else best_any
 
 
 func can_enqueue() -> bool:
@@ -145,7 +162,13 @@ func on_tick() -> void:
 				if s["by"] == "player":
 					player_busy = true
 			by = "player" if (player_attending() and not player_busy) else "employee"
-		serving.append({"agent": a, "remaining": service_minutes(by), "by": by})
+		var emp: Employee = null
+		if by == "employee":
+			var busy: Array = []
+			for s in serving:
+				busy.append(str(s.get("emp", "")))
+			emp = _free_employee(busy)
+		serving.append({"agent": a, "remaining": service_minutes(by, emp), "by": by, "emp": emp.id if emp else ""})
 		a.on_service_started(self)
 		if by == "player" and Game.campaign:
 			Game.campaign.player["energy"] = maxf(0.0, float(Game.campaign.player["energy"]) - 0.4)

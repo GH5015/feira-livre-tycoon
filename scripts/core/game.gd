@@ -5,7 +5,7 @@ extends Node
 const SPEEDS := [0.0, 1.0, 2.0, 4.0, 8.0]
 const SPEED_LABELS := ["II", "1x", "2x", "4x", "8x"]
 const REAL_SECONDS_PER_MINUTE := 0.6   ## a 1x, 1 minuto do jogo = 0,6 s reais
-const SAVE_SLOT := "campanha"
+const DEFAULT_SAVE_SLOT := "campanha"
 
 var catalog: ProductCatalog
 var config: Dictionary
@@ -14,11 +14,16 @@ var campaign: Campaign = null
 var speed_index := 1
 var running := false
 var modal_lock := 0                    ## > 0 enquanto um diálogo de história bloqueia o tempo
+var save_slot := DEFAULT_SAVE_SLOT     ## os testes usam um slot próprio e nunca tocam no save do jogador
+var data_errors: Array[String] = []    ## problemas nos arquivos de res://data; com erro, nenhuma campanha começa
 var _acc := 0.0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	data_errors = DataValidator.validate_files()
+	for e in data_errors:
+		push_error("Dados do jogo: " + e)
 	catalog = ProductCatalog.load_default()
 	config = CampaignFactory.load_config()
 	profiles = CustomerProfile.load_default()
@@ -31,7 +36,7 @@ func _setup_input() -> void:
 		"move_left": [KEY_A, KEY_LEFT], "move_right": [KEY_D, KEY_RIGHT],
 		"interact": [KEY_E], "pregao": [KEY_G],
 		"panel_finance": [KEY_F], "panel_inventory": [KEY_I], "panel_employees": [KEY_H],
-		"panel_suppliers": [KEY_P], "panel_upgrades": [KEY_B], "panel_quests": [KEY_J],
+		"panel_suppliers": [KEY_P], "panel_upgrades": [KEY_B], "panel_quests": [KEY_J], "panel_market": [KEY_M],
 		"panel_help": [KEY_F1], "pause": [KEY_SPACE], "cancel": [KEY_ESCAPE],
 		"speed_1": [KEY_1], "speed_2": [KEY_2], "speed_3": [KEY_3], "speed_4": [KEY_4],
 		"quick_save": [KEY_F5], "quick_load": [KEY_F9],
@@ -48,39 +53,53 @@ func _setup_input() -> void:
 
 # ---------------------------------------------------------------- campanha
 
-func new_campaign(seed_value: int = 0) -> void:
+func new_campaign(seed_value: int = 0) -> bool:
+	if not data_errors.is_empty():
+		EventBus.notify("Os arquivos de dados do jogo estão danificados. Reinstale ou verifique os arquivos do jogo.", "error")
+		return false
 	campaign = CampaignFactory.create(catalog, config, profiles, seed_value)
 	speed_index = 1
 	running = true
 	modal_lock = 0
 	EventBus.campaign_loaded.emit()
+	return true
 
 
 func load_campaign() -> bool:
-	var r := SaveRepository.load_campaign(SAVE_SLOT, catalog, config, profiles)
+	if not data_errors.is_empty():
+		EventBus.notify("Os arquivos de dados do jogo estão danificados. Reinstale ou verifique os arquivos do jogo.", "error")
+		return false
+	var r := SaveRepository.load_campaign(save_slot, catalog, config, profiles)
 	if not r["ok"]:
 		EventBus.notify(r["reason"], "error")
 		return false
 	campaign = r["campaign"]
 	speed_index = 1
-	running = true
+	# Uma campanha encerrada (salva por versões antigas) abre parada: a interface mostra o desfecho.
+	running = campaign.game_over.is_empty()
 	modal_lock = 0
 	EventBus.campaign_loaded.emit()
-	EventBus.notify("Campanha carregada%s." % (" (recuperada do backup)" if r["recovered"] else ""), "ok")
+	if running:
+		EventBus.notify("Campanha carregada%s." % (" (recuperada do backup)" if r["recovered"] else ""), "ok")
 	return true
 
 
 func save_campaign(silent: bool = false) -> bool:
 	if campaign == null:
 		return false
-	var r := SaveRepository.save(campaign, SAVE_SLOT)
+	if not campaign.game_over.is_empty():
+		# Campanha encerrada não é gravada: preserva o último salvamento jogável.
+		if not silent:
+			EventBus.notify("Esta campanha terminou e não pode mais ser salva.", "error")
+		return false
+	var r := SaveRepository.save(campaign, save_slot)
 	if not silent:
 		EventBus.notify("Jogo salvo." if r["ok"] else str(r["reason"]), "ok" if r["ok"] else "error")
 	return r["ok"]
 
 
 func has_save() -> bool:
-	return SaveRepository.exists(SAVE_SLOT)
+	return SaveRepository.exists(save_slot)
 
 
 # ---------------------------------------------------------------- relógio

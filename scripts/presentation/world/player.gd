@@ -1,6 +1,8 @@
 class_name PlayerCharacter
 extends CharacterBody2D
-## Personagem controlável (TDD §8.1). Move-se em tempo real, independente da velocidade da simulação.
+## Personagem controlável (TDD §8.1). Move-se em tempo real enquanto a simulação corre;
+## com o jogo pausado (velocidade II ou diálogo) fica parado, senão a pausa viraria atalho
+## para ir à CEASA sem gastar tempo de feira.
 
 signal interactable_changed(target: Node)
 
@@ -14,6 +16,7 @@ var bubble_text := ""
 var bubble_until := 0.0
 var look: Dictionary = PersonDraw.look_of("player")
 var _t := 0.0
+var _pause_hint_at := -10.0
 
 
 func _ready() -> void:
@@ -35,6 +38,9 @@ func _physics_process(delta: float) -> void:
 	var dir := Vector2.ZERO
 	if input_enabled:
 		dir = Input.get_vector("move_left", "move_right", "move_up", "move_down")
+		if dir != Vector2.ZERO and Game.time_scale() <= 0.0:
+			_hint_paused()
+			dir = Vector2.ZERO
 	var speed := SPEED
 	if Game.campaign and float(Game.campaign.player.get("energy", 100.0)) < 15.0:
 		speed *= 0.7
@@ -50,6 +56,15 @@ func _physics_process(delta: float) -> void:
 		Game.campaign.player["pos_y"] = global_position.y
 	_update_target()
 	queue_redraw()
+
+
+## Avisa (no máximo a cada 4 s) por que o personagem não anda.
+func _hint_paused() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _pause_hint_at < 4.0:
+		return
+	_pause_hint_at = now
+	EventBus.notify("Jogo pausado: aperte Espaço (ou 1–4) para voltar a andar.", "info")
 
 
 func _update_target() -> void:

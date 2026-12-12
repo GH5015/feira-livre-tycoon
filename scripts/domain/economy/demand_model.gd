@@ -13,6 +13,11 @@ static func flow_factor(minute: int, open_at: int, close_at: int) -> float:
 	return 0.45 + 1.0 * exp(-pow((h - 0.3) / 0.22, 2.0)) + 0.45 * exp(-pow((h - 0.9) / 0.07, 2.0))
 
 
+## Dinheiro que o freguês ainda pode gastar nesta ida à feira (centavos).
+static func budget_left(shopper: Dictionary) -> int:
+	return int(shopper.get("budget", 0)) - int(shopper.get("spent", 0))
+
+
 static func loyalty_of(c: Campaign, profile_id: String, business_id: String) -> float:
 	var l: Dictionary = c.loyalty.get(profile_id, {})
 	return float(l.get(business_id, 0.0))
@@ -39,6 +44,9 @@ static func evaluate(c: Campaign, shopper: Dictionary, b: Business, product_id: 
 	var ref := c.reference_price(product_id)
 	var quality: float = offer["quality"]
 	var price: int = offer["price"]
+	# Quem não tem dinheiro nem para uma unidade não considera a oferta (evita voltar à banca em loop).
+	if price > budget_left(shopper):
+		return {"ok": false, "reason": "sem orçamento", "price": price, "quality": quality}
 	var qd: float = shopper["qd"]
 	# Exigência mínima de qualidade
 	if quality < qd * 0.62:

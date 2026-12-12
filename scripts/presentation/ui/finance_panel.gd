@@ -7,11 +7,11 @@ var period := 0   ## 0 hoje, 1 ontem, 2 acumulado, 3 histórico (gráfico)
 func refresh() -> void:
 	var pb := c().player_business()
 	title_label.text = "Finanças — %s" % pb.name
-	UIKit.clear(content)
+	clear_content()
 	var sel := UIKit.hbox(6)
 	var names := ["Hoje", "Ontem", "Desde o início", "Histórico"]
 	for i in range(4):
-		sel.add_child(UIKit.button(("▶ " if i == period else "") + names[i], func() -> void: period = i; refresh()))
+		sel.add_child(UIKit.button(("▶ " if i == period else "") + names[i], func() -> void: period = i; rebuild()))
 	content.add_child(sel)
 	if period == 3:
 		_history(pb)
@@ -103,7 +103,7 @@ func refresh() -> void:
 				c_txt += "C %s %s  " % [Ledger.ACCOUNTS[line["account"]]["name"], Money.fmt(line["credit"])]
 		jg.add_child(UIKit.label(d_txt, 13, UIKit.GREEN))
 		jg.add_child(UIKit.label(c_txt, 13, UIKit.RED))
-	var sc := UIKit.scroll(220)
+	var sc := scroll_area("principal", 220)
 	sc.add_child(jg)
 	content.add_child(sc)
 
@@ -119,7 +119,7 @@ func _pay(amount: int) -> void:
 	var r := Game.act(BusinessService.pay_debt(c(), c().player_business_id, amount))
 	if r.get("ok", false):
 		EventBus.notify("Pagou %s à Cooperativa. Restam %s." % [Money.fmt(r["paid"]), Money.fmt(r["remaining"])], "ok")
-	refresh()
+	rebuild()
 
 
 ## Histórico diário (últimos 14 dias fechados): faturamento, resultado e participação na feira.

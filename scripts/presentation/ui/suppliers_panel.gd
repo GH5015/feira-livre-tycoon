@@ -4,7 +4,7 @@ extends GameWindow
 
 func refresh() -> void:
 	title_label.text = "Fornecedores — pedidos por telefone"
-	UIKit.clear(content)
+	clear_content()
 	var pb := c().player_business()
 	for sid in c().suppliers:
 		var s: Supplier = c().suppliers[sid]

@@ -38,10 +38,12 @@ var dialogue_page := 0
 var haggle_box: PanelContainer
 var haggle_queue: Array = []
 var haggle_current: Dictionary = {}
-var haggle_deadline := 0.0
+var haggle_left := 0.0                 ## segundos restantes para responder; só corre com o tempo do jogo andando
+const HAGGLE_SECONDS := 9.0
 var menu_layer: Control
 var in_menu := true
 var paused_menu := false
+var ended := false                     ## tela de fim de campanha aberta: bloqueia atalhos e movimento
 
 
 func _ready() -> void:
@@ -212,7 +214,7 @@ func _build_hud() -> void:
 	hud.visible = false
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if in_menu or Game.campaign == null:
 		Sfx.set_crowd(0.0)
 		return
@@ -223,12 +225,14 @@ func _process(_delta: float) -> void:
 			crowd = 0.25 + float(world.customers.size()) / 28.0
 		Sfx.set_crowd(crowd)
 	if not haggle_current.is_empty():
-		var left := haggle_deadline - Time.get_ticks_msec() / 1000.0
-		(haggle_box.get_meta("timer") as ProgressBar).value = clampf(left / 9.0, 0.0, 1.0) * 100.0
-		if left <= 0.0:
+		# Pausado (II, menu, diálogo) o freguês espera: o prazo não corre.
+		if Game.time_scale() > 0.0:
+			haggle_left -= delta
+		(haggle_box.get_meta("timer") as ProgressBar).value = clampf(haggle_left / HAGGLE_SECONDS, 0.0, 1.0) * 100.0
+		if haggle_left <= 0.0:
 			_answer_haggle(false)
 	if world and world.player:
-		world.player.input_enabled = current_panel == null and dialogue_current.is_empty() and not paused_menu
+		world.player.input_enabled = current_panel == null and dialogue_current.is_empty() and not paused_menu and not ended
 
 
 func _update_hud() -> void:
@@ -540,7 +544,7 @@ func _next_haggle() -> void:
 		var r: Dictionary = haggle_queue.pop_front()
 		if is_instance_valid(r["agent"]):
 			haggle_current = r
-			haggle_deadline = Time.get_ticks_msec() / 1000.0 + 9.0
+			haggle_left = HAGGLE_SECONDS
 			var pct := 1.0 - float(r["price"]) / float(r["list_price"])
 			(haggle_box.get_meta("text") as Label).text = "%s quer %d %s de %s.
 \"Faz por %s o %s?\" (plaquinha: %s, desconto de %s)" % [
@@ -731,9 +735,24 @@ func _show_summary(title: String, subtitle: String) -> void:
 	v.add_child(h)
 
 
-func _game_over(data: Dictionary) -> void:
+## Fim de campanha. `from_save`: a campanha já estava encerrada no arquivo carregado
+## (só existe em saves de versões antigas), então não há "último salvamento" a oferecer.
+func _game_over(data: Dictionary, from_save: bool = false) -> void:
+	if ended:
+		return
+	ended = true
 	close_panel()
+	_close_pause_menu()
+	haggle_box.visible = false
+	haggle_current = {}
+	haggle_queue.clear()
 	Game.modal_lock += 1
+	# Véu que segura os cliques: com a campanha encerrada, o HUD (velocidade, encerrar dia) não responde.
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0, 0, 0, 0.45)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	menu_layer.add_child(dim)
 	var p := PanelContainer.new()
 	p.set_anchors_preset(Control.PRESET_CENTER)
 	p.custom_minimum_size = Vector2(760, 0)
@@ -742,13 +761,18 @@ func _game_over(data: Dictionary) -> void:
 	p.add_child(v)
 	v.add_child(UIKit.label("Fim da linha", 32, UIKit.RED, true))
 	v.add_child(UIKit.wrap_label(str(data.get("reason", "")), 20, UIKit.INK, 720))
+	if from_save:
+		v.add_child(UIKit.wrap_label("Este salvamento é de uma campanha que já terminou. Comece uma nova campanha para voltar à feira.", 16, UIKit.MUTED, 720))
 	var h := UIKit.hbox(12)
-	h.add_child(UIKit.button("Carregar último salvamento", func() -> void:
-		p.queue_free()
-		request_continue.emit()))
-	h.add_child(UIKit.button("Menu principal", func() -> void:
-		p.queue_free()
-		request_main_menu.emit()))
+	# A tela fica até a troca de cena: enter_game/show_main_menu limpam a camada de menus.
+	# Se o carregamento falhar, o jogador continua com as opções na tela.
+	if from_save:
+		h.add_child(UIKit.button("Nova campanha", func() -> void: request_new_game.emit()))
+	else:
+		var lb := UIKit.button("Carregar último salvamento", func() -> void: request_continue.emit())
+		lb.disabled = not Game.has_save()
+		h.add_child(lb)
+	h.add_child(UIKit.button("Menu principal", func() -> void: request_main_menu.emit()))
 	v.add_child(h)
 	menu_layer.add_child(p)
 
@@ -757,6 +781,7 @@ func _game_over(data: Dictionary) -> void:
 
 func show_main_menu() -> void:
 	in_menu = true
+	ended = false
 	hud.visible = false
 	close_panel()
 	dialogue_box.visible = false
@@ -879,10 +904,24 @@ func show_main_menu() -> void:
 	v.add_child(ch)
 	var bb := UIKit.vbox(10)
 	bb.alignment = BoxContainer.ALIGNMENT_CENTER
+	var data_ok := Game.data_errors.is_empty()
+	if not data_ok:
+		var warn := PanelContainer.new()
+		var wv := UIKit.vbox(4)
+		warn.add_child(wv)
+		wv.add_child(UIKit.label("Arquivos do jogo danificados", 20, UIKit.RED, true))
+		var shown := Game.data_errors.slice(0, 4)
+		var more := Game.data_errors.size() - shown.size()
+		wv.add_child(UIKit.wrap_label("Não é possível começar nem continuar uma campanha. Reinstale o jogo ou verifique a integridade dos arquivos.
+• " + "
+• ".join(shown) + ("
+(+%d problemas no log)" % more if more > 0 else ""), 14, UIKit.INK, 640))
+		bb.add_child(warn)
 	var nb := UIKit.icon_button("stall", "Nova campanha", func() -> void: request_new_game.emit(), 400)
+	nb.disabled = not data_ok
 	bb.add_child(nb)
 	var cb := UIKit.icon_button("play", "Continuar", func() -> void: request_continue.emit(), 400)
-	cb.disabled = not Game.has_save()
+	cb.disabled = not data_ok or not Game.has_save()
 	bb.add_child(cb)
 	var ob := UIKit.icon_button("menu", "Opções", func() -> void: _show_options(show_main_menu), 400)
 	bb.add_child(ob)
@@ -903,10 +942,13 @@ func enter_game(w: Node) -> void:
 	world = w
 	in_menu = false
 	paused_menu = false
+	ended = false
 	UIKit.clear(menu_layer)
 	hud.visible = true
 	world.player.interactable_changed.connect(func(_t: Node) -> void: pass)
 	_refresh_tracker()
+	if Game.campaign and not Game.campaign.game_over.is_empty():
+		_game_over(Game.campaign.game_over, true)
 
 
 func _toggle_pause_menu() -> void:
@@ -1023,7 +1065,7 @@ func _close_pause_menu() -> void:
 # ================================================================== teclado
 
 func _unhandled_input(event: InputEvent) -> void:
-	if in_menu or not (event is InputEventKey) or not event.pressed or event.echo:
+	if in_menu or ended or not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	if not haggle_current.is_empty():
 		if event.is_action("haggle_yes"):
@@ -1080,7 +1122,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle("quests")
 	elif event.is_action("panel_help"):
 		_toggle("help")
-	elif event.keycode == KEY_M:
+	elif event.is_action("panel_market"):
 		_toggle("market")
 	elif event.is_action("interact") and current_panel == null:
 		world.player.try_interact()

@@ -1,6 +1,9 @@
 extends SceneTree
 ## Teste de fumaça da partida completa (cena, mundo, interface, clientes visíveis).
 ## Executar:  godot --headless --fixed-fps 60 --path . -s res://tests/smoke_test.gd
+## Usa um slot de save próprio: nunca toca na campanha do jogador.
+
+const SLOT := "teste_fumaca"
 
 var main: Node
 var step := 0
@@ -26,6 +29,7 @@ func _process(_delta: float) -> bool:
 	match step:
 		0:
 			if frames > 5:
+				game.save_slot = SLOT
 				main._new_game()
 				var ui = main.ui
 				ui._end_dialogue("")
@@ -96,8 +100,17 @@ func _process(_delta: float) -> bool:
 			if frames > 10:
 				print("Recarregado no dia %d, %s" % [game.campaign.day(), Clock.hhmm(game.campaign.minute_of_day())])
 				print("ERROS: %s" % (str(errors) if not errors.is_empty() else "nenhum"))
+				_remove_slot()
 				quit(1 if not errors.is_empty() else 0)
 	if frames > 60 * 60 * 6:
 		print("TIMEOUT no passo %d" % step)
+		_remove_slot()
 		quit(2)
 	return false
+
+
+func _remove_slot() -> void:
+	for suffix in ["", ".bak", ".tmp"]:
+		var p: String = SaveRepository.slot_path(SLOT) + str(suffix)
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(p)

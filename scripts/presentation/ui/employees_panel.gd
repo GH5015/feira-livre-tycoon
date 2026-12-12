@@ -5,7 +5,7 @@ extends GameWindow
 func refresh() -> void:
 	var pb := c().player_business()
 	title_label.text = "Funcionários"
-	UIKit.clear(content)
+	clear_content()
 	content.add_child(UIKit.wrap_label("Ajudantes atendem a banca quando você não está nela (e em paralelo quando está). Recebem diária no fechamento do dia, apenas se vierem trabalhar. Máximo: 2.", 16, UIKit.MUTED, 900))
 	var g := UIKit.grid(8, 14, 8)
 	for h in ["Nome", "Perfil", "Atendimento", "Velocidade", "Confiabilidade", "Diária", "Situação", ""]:
@@ -22,13 +22,13 @@ func refresh() -> void:
 		g.add_child(UIKit.label(Money.fmt(e.salary), 16))
 		if e.is_hired():
 			g.add_child(UIKit.label(("Na banca hoje" if e.present_today else "Faltou hoje") + " · satisfação %s" % Money.pct(e.satisfaction, 0), 14, UIKit.GREEN if e.present_today else UIKit.RED))
-			g.add_child(UIKit.button("Dispensar", func() -> void: Game.act(BusinessService.dismiss(c(), pb.id, e.id)); refresh()))
+			g.add_child(UIKit.button("Dispensar", func() -> void: Game.act(BusinessService.dismiss(c(), pb.id, e.id)); rebuild()))
 		else:
 			g.add_child(UIKit.label("Disponível", 14, UIKit.MUTED))
 			var hb := UIKit.button("Contratar", func() -> void:
 				var r := Game.act(BusinessService.hire(c(), pb.id, e.id))
 				if r.get("ok", false):
 					EventBus.notify("%s começa a trabalhar na sua banca!" % e.name, "ok")
-				refresh())
+				rebuild())
 			g.add_child(hb)
 	content.add_child(g)

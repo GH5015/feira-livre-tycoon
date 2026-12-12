@@ -203,7 +203,9 @@ func _shop_step() -> void:
 		var pid: String = _items_here.pop_front()
 		var ev := DemandModel.evaluate(c, shopper, b, pid, 0)
 		if not ev.has("utility"):
-			if ev.get("reason", "") == "qualidade baixa":
+			if ev.get("reason", "") == "sem orçamento":
+				_mark_tried(pid, b.id)
+			elif ev.get("reason", "") == "qualidade baixa":
 				if randf() < 0.5:
 					say(["Tá murcho isso aí...", "Já viu dias melhores, hein?"][randi() % 2])
 				else:
@@ -278,7 +280,13 @@ func resolve_haggle(choice: Variant) -> void:
 
 func _buy(pid: String, qty: int, price: int, ev: Dictionary, was_haggled: bool) -> void:
 	var r := ShoppingService.purchase(Game.campaign, shopper, stall.business_id, pid, qty, price, ev, was_haggled, float(wait))
-	if r.get("ok", false):
+	if not r.get("ok", false):
+		# Nunca volta para tentar de novo o mesmo item na mesma banca (antes: loop de atendimentos).
+		if r.get("reason", "") == "sem orçamento":
+			(shopper["done"] as Array).append(pid)
+		else:
+			_mark_tried(pid, stall.business_id)
+	else:
 		(shopper["done"] as Array).append(pid)
 		bought_here = true
 		var p := Game.catalog.get_product(pid)

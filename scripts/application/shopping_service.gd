@@ -10,7 +10,7 @@ static func purchase(c: Campaign, shopper: Dictionary, business_id: String, prod
 	var affordable: int = budget_left / maxi(price, 1)
 	qty = mini(qty, affordable)
 	if qty <= 0:
-		register_outcome(c, shopper, business_id, 0.35, false)
+		# Falta de dinheiro do freguês não é culpa da banca: não mexe em reputação nem fidelidade.
 		return {"ok": false, "reason": "sem orçamento"}
 	var res := SaleService.sell(c, business_id, product_id, qty, price, str(shopper.get("name", "")))
 	if not res["ok"]:

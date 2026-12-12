@@ -238,6 +238,18 @@ static func bar(value: float, color: Color, w: float = 120.0, h: float = 12.0) -
 	return bg
 
 
+## Atualiza no lugar uma barra criada por `bar()`.
+static func set_bar(b: Control, value: float, color: Color) -> void:
+	var fg := b.get_child(0) as ColorRect
+	fg.color = color
+	fg.size = Vector2(b.custom_minimum_size.x * clampf(value, 0.0, 1.0), b.custom_minimum_size.y)
+
+
+## Troca a cor de um rótulo criado por `label()`.
+static func set_color(l: Label, color: Color) -> void:
+	l.add_theme_color_override("font_color", color)
+
+
 static func clear(node: Node) -> void:
 	for ch in node.get_children():
 		node.remove_child(ch)

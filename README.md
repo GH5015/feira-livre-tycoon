@@ -133,12 +133,17 @@ godot --headless --path . -s res://tests/run_tests.gd
 godot --headless --fixed-fps 60 --path . -s res://tests/smoke_test.gd
 ```
 ```powershell
+godot --headless --fixed-fps 60 --path . -s res://tests/regression_test.gd
+```
+```powershell
 godot --headless --path . -s res://tests/balance_sim.gd
 ```
 
 - `hover_probe.gd` (com janela) — confere que menu, HUD, painéis e pausa recebem o clique do mouse.
-- `run_tests.gd` — 134 verificações (inclui o roteiro do tutorial) de regras econômicas, estoque, contabilidade, IA, save/load, uma semana simulada, o epílogo e as reações da IA.
+- `run_tests.gd` — 146 verificações (inclui o roteiro do tutorial) de regras econômicas, estoque, contabilidade, IA, save/load, uma semana simulada, o epílogo, as reações da IA, freguês sem orçamento e validação dos arquivos de dados.
 - `smoke_test.gd` — roda a partida real (cena, clientes visíveis, UI) por 5 dias, incluindo Augusto, Vértice e recarga.
+- `regression_test.gd` — com a cena completa: jogador parado na pausa, painéis que atualizam sem perder a rolagem, prazo da pechincha congelado na pausa, freguês sem dinheiro sem loop, campanha encerrada que não salva.
+- Os testes usam slots de save próprios (`teste_*`) e não tocam na campanha do jogador.
 - `balance_sim.gd` — 20 dias com um jogador automático para calibrar dificuldade.
 
 ## Próximos passos sugeridos (roadmap fase 2–5)

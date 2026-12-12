@@ -16,7 +16,7 @@ func _initialize() -> void:
 		"test_market_share", "test_demand_reacts_to_price", "test_ai_restocks_and_prices",
 		"test_freight_delivery_arrives", "test_day_close_report", "test_save_load_roundtrip",
 		"test_simulated_week", "test_debt_payment_and_quests", "test_epilogue_and_vertice_retreat", "test_ai_invests_and_price_war",
-		"test_tutorial_flow",
+		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator",
 	]
 	for t in tests:
 		_current = t
@@ -261,7 +261,10 @@ func test_save_load_roundtrip() -> void:
 	var c3: Campaign = SaveRepository.load_campaign("teste_auto", c.catalog, c.config, c.profiles)["campaign"]
 	check(JSON.stringify(c3.to_dict()) == JSON.stringify(c2.to_dict()), "salvar/carregar é estável (idempotente)")
 	check(c3.player_business().ledger.entries.size() == pb.ledger.entries.size(), "lançamentos preservados")
-	DirAccess.remove_absolute(SaveRepository.slot_path("teste_auto"))
+	for suffix in ["", ".bak", ".tmp"]:
+		if FileAccess.file_exists(SaveRepository.slot_path("teste_auto") + suffix):
+			DirAccess.remove_absolute(SaveRepository.slot_path("teste_auto") + suffix)
+	check(not SaveRepository.exists("teste_auto"), "teste não deixa arquivos de save para trás")
 
 
 func test_simulated_week() -> void:
@@ -382,3 +385,55 @@ func test_tutorial_flow() -> void:
 	check(Tutorial.active(c) and Tutorial.step_index(c) == 0, "tutorial pode ser refeito")
 	c.flags["tut_step"] = Tutorial.STEPS.size()
 	check(not Tutorial.active(c), "tutorial termina após o último passo")
+
+func test_shopper_without_budget() -> void:
+	# TEC-01: quem não pode pagar nem uma unidade não considera a oferta nem pune a banca.
+	var c := new_campaign()
+	var pb := c.player_business()
+	PurchaseService.buy(c, pb.id, "tonhao", "tomate", 1, "carry")
+	BusinessService.unload_cart(c, pb.id)
+	pb.prices["tomate"] = 900
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var shopper := DemandModel.make_shopper(c, c.profiles[0], rng)
+	shopper["budget"] = 500
+	shopper["spent"] = 0
+	shopper["sens"] = 0.0
+	var ev := DemandModel.evaluate(c, shopper, pb, "tomate")
+	check(not ev.has("utility") and ev.get("reason", "") == "sem orçamento", "oferta acima do orçamento não é candidata")
+	check(DemandModel.best_stall(c, shopper, "tomate").get("business_id", "") != pb.id, "banca cara demais não é escolhida")
+	var rep0 := pb.reputation
+	var loyal0 := DemandModel.loyalty_of(c, shopper["profile_id"], pb.id)
+	var r := ShoppingService.purchase(c, shopper, pb.id, "tomate", 1, 900, {}, false, 0.0)
+	check(not r["ok"] and r["reason"] == "sem orçamento", "compra sem orçamento recusada")
+	check(pb.reputation == rep0 and DemandModel.loyalty_of(c, shopper["profile_id"], pb.id) == loyal0, "reputação e fidelidade intactas")
+	shopper["budget"] = 5000
+	check(DemandModel.evaluate(c, shopper, pb, "tomate").has("utility"), "com orçamento, a oferta volta a ser avaliada")
+
+
+func test_data_validator() -> void:
+	# TEC-09: dados íntegros passam; dados quebrados são apontados.
+	var errs := DataValidator.validate_files()
+	check(errs.is_empty(), "arquivos de res://data íntegros: %s" % str(errs))
+	var good := {
+		"products": [{"id": "tomate", "name": "Tomate", "category": "legumes", "unit": "kg", "base_price": 700}],
+		"suppliers": [{"id": "s", "name": "S", "items": {"tomate": {}}}],
+		"profiles": [{"id": "p", "name": "P", "favorites": ["tomate"]}],
+		"employees": [{"id": "e", "name": "E"}],
+		"balancing": {"starting_cash": 1, "starting_debt": 1, "starting_equipment": 1, "start_day_minute": 300,
+			"feira_open": 420, "feira_close": 780, "auto_close_day": 1200, "debt_due_day": 20,
+			"upgrades": [{"id": "u", "name": "U", "price": 100, "description": "d"}]},
+	}
+	check(DataValidator.validate(good).is_empty(), "conjunto mínimo válido passa")
+	var bad := good.duplicate(true)
+	bad["suppliers"][0]["items"] = {"jaca": {}}
+	check(not DataValidator.validate(bad).is_empty(), "fornecedor vendendo produto inexistente é apontado")
+	bad = good.duplicate(true)
+	(bad["products"][0] as Dictionary).erase("base_price")
+	check(not DataValidator.validate(bad).is_empty(), "produto sem preço é apontado")
+	bad = good.duplicate(true)
+	(bad["balancing"] as Dictionary).erase("upgrades")
+	check(not DataValidator.validate(bad).is_empty(), "balancing sem chave obrigatória é apontado")
+	bad = good.duplicate(true)
+	bad["products"] = []
+	check(not DataValidator.validate(bad).is_empty(), "catálogo vazio é apontado")
