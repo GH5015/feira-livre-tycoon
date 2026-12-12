@@ -1,0 +1,15 @@
+[
+  {"id": "vila_esperanca", "name": "Feira da Vila Esperança", "weekdays": [1, 2, 5],
+   "blurb": "A feira da Dona Cida. Público variado, os três concorrentes de sempre.",
+   "crowd": 1.0, "fee": 1500, "profiles": {}, "competitors": ["seu_jorge", "emporio_fatima", "vertice"]},
+  {"id": "jardim_aurora", "name": "Feira do Jardim Aurora", "weekdays": [3, 6],
+   "blurb": "Bairro de classe média alta: menos gente, mais restaurante e gente exigente. Taxa mais cara.",
+   "crowd": 0.85, "fee": 2500,
+   "profiles": {"chef_renata": 2.2, "camila": 1.8, "seu_kim": 1.3, "dona_lurdes": 1.3, "lucas": 0.5, "tiao": 0.35, "seu_joao": 0.6, "dona_maria": 0.7},
+   "competitors": ["emporio_fatima", "vertice"]},
+  {"id": "conjunto_operario", "name": "Feira do Conjunto Operário", "weekdays": [0, 4],
+   "blurb": "Muita gente, pouco dinheiro: pechincha, xepa e volume. Taxa barata.",
+   "crowd": 1.3, "fee": 1000,
+   "profiles": {"dona_maria": 1.4, "seu_joao": 1.6, "tiao": 1.6, "lucas": 1.3, "familia_silva": 1.2, "chef_renata": 0.25, "camila": 0.4, "seu_kim": 0.7},
+   "competitors": ["seu_jorge"]}
+]

@@ -6,7 +6,7 @@ extends RefCounted
 ## Os fregueses podem ser qualquer objeto com:
 ##   is_haggling() -> bool          (pechinchando: o atendimento fica parado)
 ##   on_service_started() -> void
-##   on_served(by: String) -> void  (by: "player", "employee" ou "owner")
+##   on_served(by: String, emp_id: String) -> void  (by: "player", "employee" ou "owner")
 
 const MAX_QUEUE := 6
 const PATIENCE_ATTENDED := 14      ## minutos na fila com alguém atendendo
@@ -62,7 +62,7 @@ func tick(c: Campaign, player_attending: bool) -> void:
 		s["remaining"] = float(s["remaining"]) - 1.0
 		if float(s["remaining"]) <= 0.0:
 			serving.erase(s)
-			a.on_served(str(s["by"]))
+			a.on_served(str(s["by"]), str(s.get("emp", "")))
 	var b := c.get_business(business_id)
 	if b == null:
 		return
@@ -97,7 +97,7 @@ static func present_employees(c: Campaign, b: Business) -> Array[Employee]:
 	if b == null or c == null:
 		return out
 	for e in c.hired_by(b.id):
-		if e.present_today:
+		if e.present_today and e.assignment == "":
 			out.append(e)
 	return out
 

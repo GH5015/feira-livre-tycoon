@@ -34,7 +34,7 @@ static func buy(c: Campaign, business_id: String, supplier_id: String, product_i
 		return {"ok": false, "reason": "Este fornecedor só entrega por frete."}
 	var pack_price := s.pack_price(p, c.month(), business_id, c.day())
 	var goods := pack_price * packs
-	var freight := s.delivery_fee if (mode == "frete" and charge_freight) else 0
+	var freight := ExpansionService.freight_for(c, b, s.delivery_fee) if (mode == "frete" and charge_freight) else 0
 	if b.cash() < goods + freight:
 		return {"ok": false, "reason": "Dinheiro insuficiente: precisa de %s." % Money.fmt(goods + freight)}
 	if mode == "carry" and b.is_player():

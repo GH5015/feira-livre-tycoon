@@ -64,6 +64,10 @@ static func process_expiry(c: Campaign) -> void:
 static func start_day(c: Campaign) -> void:
 	_roll_weather(c)
 	_roll_economic_events(c)
+	StaffService.weekly(c)
+	_vertice_return(c)
+	for b in c.active_businesses():
+		ExpansionService.deliver_contracts(c, b)
 	for id in c.employees:
 		var e: Employee = c.employees[id]
 		if e.is_hired():
@@ -129,16 +133,23 @@ static func close_day(c: Campaign) -> Dictionary:
 	var pb := c.player_business()
 	# Despesas diárias de todas as empresas
 	for b in c.active_businesses():
+		ExpansionService.run_branch_day(c, b)
+		ExpansionService.branch_costs(c, b)
+		BusinessService.remember_prices(c, b)
+		FinanceService.settle_payables(c, b)
 		_pay_salaries(c, b)
-		var fee := int(c.cfg("market_fee_per_day", 1500))
-		var charge := mini(fee, maxi(b.cash(), 0))
-		if charge > 0:
-			b.ledger.post(c.now, "Taxa de ocupação da feira (prefeitura)", [
-				{"account": "taxas", "debit": charge},
-				{"account": "caixa", "credit": charge},
-			], "taxa")
-		if charge < fee:
-			b.reputation = clampf(b.reputation - 2.0, 0.0, 100.0)
+		if b.is_open:   # quem não veio à feira de hoje não paga taxa
+			var fee := int(MarketCircuit.today(c).get("fee", c.cfg("market_fee_per_day", 1500)))
+			var r := FinanceService.charge(c, b, fee, "taxas", "Taxa de ocupação da feira (%s)" % MarketCircuit.today(c).get("name", "prefeitura"), "taxa")
+			if int(r["deferred"]) > 0:
+				b.reputation = clampf(b.reputation - 2.0, 0.0, 100.0)
+		# Custos financeiros e patrimoniais do dia (ECO-05)
+		FinanceService.accrue_interest(c, b)
+		CreditService.collect(c, b)
+		CreditService.micro_day(c, b)
+		CreditService.savings_day(c, b)
+		FinanceService.depreciate(c, b)
+		FinanceService.installment(c, b, day)
 	# Participação de mercado (vendas efetivas)
 	var shares := c.market_share_today()
 	var sales: Dictionary = {}
@@ -193,6 +204,48 @@ static func close_day(c: Campaign) -> Dictionary:
 	return report
 
 
+const VERTICE_TACTICS := [
+	{"name": "Vértice Popular", "markup": 1.25, "focus": ["legumes", "frutas", "graos"], "quality": "media", "aggressiveness": 0.9,
+		"text": "voltou como \"Vértice Popular\": preço lá embaixo e volume"},
+	{"name": "Vértice Gourmet", "markup": 1.8, "focus": ["verduras", "frutas", "laticinios"], "quality": "alta", "aggressiveness": 0.4,
+		"text": "voltou como \"Vértice Gourmet\": orgânico, embalagem bonita e preço alto"},
+]
+
+
+## Volta do Vértice com a próxima tática da lista, capital novo e reputação zerada na metade.
+static func _vertice_return(c: Campaign) -> void:
+	var v := c.get_business("vertice")
+	var due := int(c.flags.get("vertice_return_day", -1))
+	if v == null or v.active or due < 0 or c.day() < due:
+		return
+	var n := int(c.flags.get("vertice_returns", 0))
+	var t: Dictionary = VERTICE_TACTICS[n]
+	c.flags["vertice_returns"] = n + 1
+	c.flags.erase("vertice_return_day")
+	v.active = true
+	v.is_open = true
+	v.name = "Hortifruti %s" % t["name"]
+	v.reputation = 45.0
+	v.ai["markup"] = t["markup"]
+	v.ai["markups"] = {}
+	v.ai["focus"] = (t["focus"] as Array).duplicate()
+	v.ai["quality"] = t["quality"]
+	v.ai["aggressiveness"] = t["aggressiveness"]
+	v.ai["base_aggressiveness"] = t["aggressiveness"]
+	v.ai["history"] = []
+	v.ai["reviewed_at"] = 0
+	v.ai["stance"] = "retorno"
+	var log: Array = v.ai.get("stance_log", [])
+	log.append({"day": c.day(), "stance": "retorno", "text": t["text"]})
+	v.ai["stance_log"] = log
+	v.ledger.post(c.now, "Novo aporte do Grupo Vértice", [
+		{"account": "caixa", "debit": 400000},
+		{"account": "capital", "credit": 400000},
+	], "abertura")
+	c.emit("COMPETITOR_STRATEGY", {"business_id": v.id, "name": "Grupo Vértice", "stance": "retorno", "text": t["text"]})
+	c.emit("STORY", {"id": "vertice_returns", "tactic": t["name"]})
+
+
 ## O Vértice desiste da feira quando a banca do jogador domina por 3 dias seguidos.
 static func _vertice_pressure(c: Campaign, shares: Dictionary, my_share: float) -> void:
 	var v := c.get_business("vertice")
@@ -207,6 +260,10 @@ static func _vertice_pressure(c: Campaign, shares: Dictionary, my_share: float) 
 	if streak >= 3:
 		v.active = false
 		c.flags["vertice_defeated"] = true
+		c.flags["vertice_streak"] = 0
+		# GD-05: o Vértice não desiste de vez — volta com outra tática depois de um tempo.
+		if int(c.flags.get("vertice_returns", 0)) < VERTICE_TACTICS.size():
+			c.flags["vertice_return_day"] = c.day() + int(c.cfg("vertice_return_after", 21))
 		c.emit("BUSINESS_CLOSED", {"business_id": v.id, "name": v.name, "reason": "o Grupo Vértice desistiu da Vila Esperança"})
 		c.emit("STORY", {"id": "vertice_leaves"})
 
@@ -215,15 +272,14 @@ static func _pay_salaries(c: Campaign, b: Business) -> void:
 	for e in c.hired_by(b.id):
 		if not e.present_today:
 			continue
-		if b.cash() >= e.salary:
-			b.ledger.post(c.now, "Diária — %s" % e.name, [
-				{"account": "salarios", "debit": e.salary},
-				{"account": "caixa", "credit": e.salary},
-			], "salario")
-			e.days_worked += 1
+		# A diária é sempre devida (ECO-04): sem caixa, vira conta a pagar com multa.
+		var r := FinanceService.charge(c, b, e.salary, "salarios", "Diária — %s" % e.name, "salario")
+		e.days_worked += 1
+		if int(r["deferred"]) <= 0:
 			e.satisfaction = clampf(e.satisfaction + 0.02, 0.0, 1.0)
 		else:
 			e.satisfaction = clampf(e.satisfaction - 0.25, 0.0, 1.0)
 			if e.satisfaction < 0.3:
 				e.employer_id = ""
+				e.assignment = ""
 				c.emit("EMPLOYEE_DISMISSED", {"business_id": b.id, "employee_id": e.id, "name": e.name, "reason": "pediu as contas por falta de pagamento"})

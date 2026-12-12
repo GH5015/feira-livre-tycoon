@@ -28,10 +28,38 @@ static func toggle_display(c: Campaign, business_id: String, product_id: String)
 
 
 ## Preço sugerido: referência de mercado, nunca abaixo do custo + 15%.
+## Preço sugerido (ECO-03). Sem histórico: 25% acima da referência (o freguês de feira aceita
+## pagar acima do preço de mercado por frescor e atendimento). Com histórico recente, ajusta
+## pelo resultado do último dia: esgotou → sobe; encalhou → desce.
 static func suggested_price(c: Campaign, b: Business, product_id: String) -> int:
 	var ref := c.reference_price(product_id)
 	var cost := b.inventory.avg_cost(product_id)
-	return maxi(Money.round_to(ref, 10), Money.round_to(int(cost * 1.15), 10))
+	var p := float(ref) * 1.25
+	var mem: Dictionary = (b.stats.get("price_memory", {}) as Dictionary).get(product_id, {})
+	if not mem.is_empty() and int(mem.get("day", -99)) >= c.day() - 3 and int(mem.get("price", 0)) > 0:
+		var sold := int(mem.get("sold", 0))
+		var left := int(mem.get("left", 0))
+		p = float(mem["price"])
+		if sold > 0 and left == 0:
+			p *= 1.08
+		elif sold == 0:
+			p *= 0.9
+		elif left > sold:
+			p *= 0.95
+	p = clampf(p, float(cost) * 1.15, float(ref) * 2.2)
+	return maxi(10, Money.round_to(int(p), 10))
+
+
+## Guarda, no fechamento, como cada produto exposto foi vendido a que preço (base da sugestão).
+static func remember_prices(c: Campaign, b: Business) -> void:
+	var mem: Dictionary = b.stats.get("price_memory", {})
+	var sold_units: Dictionary = b.day_stats.get("sold_units", {})
+	for pid in b.display:
+		var price := int(b.prices.get(pid, 0))
+		if price <= 0:
+			continue
+		mem[pid] = {"price": price, "sold": int(sold_units.get(pid, 0)), "left": b.inventory.qty(pid, "banca"), "day": c.day()}
+	b.stats["price_memory"] = mem
 
 
 ## Organiza o estoque: descarrega o carrinho na banca (exige estar na banca).
@@ -47,7 +75,15 @@ static func unload_cart(c: Campaign, business_id: String, product_id: String = "
 	for pid in pids:
 		if int(b.prices.get(pid, 0)) <= 0:
 			b.prices[pid] = suggested_price(c, b, pid)
-		if not b.display.has(pid) and b.display.size() < b.effective_slots():
+		if b.display.has(pid):
+			continue
+		if b.display.size() >= b.effective_slots():
+			# Vitrine cheia: um produto esgotado na banca cede o lugar à mercadoria nova.
+			for old in b.display:
+				if b.inventory.qty(old, "banca") <= 0:
+					b.display.erase(old)
+					break
+		if b.display.size() < b.effective_slots():
 			b.display.append(pid)
 	if moved > 0:
 		c.emit("STOCK_UPDATED", {"business_id": business_id})
@@ -67,11 +103,13 @@ static func buy_upgrade(c: Campaign, business_id: String, upgrade_id: String) ->
 	var price := int(up["price"])
 	if b.cash() < price:
 		return {"ok": false, "reason": "Dinheiro insuficiente (%s)." % Money.fmt(price)}
+	FinanceService.ensure_assets(c, b)   # antes do lançamento: reparte só o que já havia
 	b.ledger.post(c.now, "Melhoria: %s" % up["name"], [
 		{"account": "equipamentos", "debit": price},
 		{"account": "caixa", "credit": price},
 	], "investimento")
 	b.upgrades.append(upgrade_id)
+	FinanceService.add_asset(b, upgrade_id, str(up["name"]), price, int(c.cfg("upgrade_life_days", 120)))
 	c.emit("STOCK_UPDATED", {"business_id": business_id})
 	return {"ok": true}
 
@@ -101,6 +139,7 @@ static func pay_debt(c: Campaign, business_id: String, amount: int) -> Dictionar
 		{"account": "emprestimos", "debit": amount},
 		{"account": "caixa", "credit": amount},
 	], "divida")
+	FinanceService.note_debt_payment(c, amount)
 	c.emit("MONEY_CHANGED", {"business_id": business_id})
 	return {"ok": true, "paid": amount, "remaining": debt - amount}
 
@@ -124,6 +163,7 @@ static func dismiss(c: Campaign, business_id: String, employee_id: String) -> Di
 	if e == null or e.employer_id != business_id:
 		return {"ok": false, "reason": "Funcionário não pertence à banca."}
 	e.employer_id = ""
+	e.assignment = ""
 	c.emit("EMPLOYEE_DISMISSED", {"business_id": business_id, "employee_id": employee_id, "name": e.name})
 	return {"ok": true}
 

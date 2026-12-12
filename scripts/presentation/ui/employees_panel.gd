@@ -6,10 +6,19 @@ func refresh() -> void:
 	var pb := c().player_business()
 	title_label.text = "Funcionários"
 	clear_content()
-	content.add_child(UIKit.wrap_label("Ajudantes atendem a banca quando você não está nela (e em paralelo quando está). Recebem diária no fechamento do dia, apenas se vierem trabalhar. Máximo: 2.", 16, UIKit.MUTED, 900))
+	content.add_child(UIKit.wrap_label("Ajudantes atendem a banca quando você não está nela (e em paralelo quando está). Recebem diária no fechamento do dia. Máximo: 2. Toda semana chegam candidatos novos; quem não for contratado vai embora.", 16, UIKit.MUTED, 900))
 	var g := UIKit.grid(8, 14, 8)
+	var tips := {
+		"Atendimento": "Freguês atendido sai mais satisfeito (reputação e fidelidade) e, na pechincha, o ajudante tenta contrapropor em vez de perder a venda.",
+		"Velocidade": "Tempo de cada atendimento: fila anda mais rápido e menos gente desiste.",
+		"Confiabilidade": "Chance de vir trabalhar. Ajudante pouco confiável (ou insatisfeito) falta mais.",
+	}
 	for h in ["Nome", "Perfil", "Atendimento", "Velocidade", "Confiabilidade", "Diária", "Situação", ""]:
-		g.add_child(UIKit.label(h, 15, UIKit.MUTED, true))
+		var hl := UIKit.label(h, 15, UIKit.MUTED, true)
+		if tips.has(h):
+			hl.tooltip_text = tips[h]
+			hl.mouse_filter = Control.MOUSE_FILTER_STOP
+		g.add_child(hl)
 	for id in c().employees:
 		var e: Employee = c().employees[id]
 		if e.is_hired() and e.employer_id != pb.id:

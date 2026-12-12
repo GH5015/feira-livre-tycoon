@@ -49,7 +49,19 @@ func refresh() -> void:
 		nl.add_child(UIKit.label(b.name, 17, row_color, true))
 		g.add_child(nl)
 		var war := str(b.ai.get("mode", "")) == "guerra de preços"
-		g.add_child(UIKit.label(b.owner_name + ("  ⚔ guerra de preços" if war else ""), 15, UIKit.RED if war else UIKit.MUTED, war))
+		var stance := str(b.ai.get("stance", ""))
+		var tag := "  ⚔ guerra de preços" if war else ("  · postura: %s" % stance if stance != "" else "")
+		if not b.is_open and not b.is_player():
+			tag += "  (em outra feira hoje)"
+		var ol := UIKit.label(b.owner_name + tag, 15, UIKit.RED if war else UIKit.MUTED, war)
+		var log: Array = b.ai.get("stance_log", [])
+		if not log.is_empty():
+			var lines := PackedStringArray()
+			for e in log:
+				lines.append("Dia %d: %s" % [int(e["day"]), e["text"]])
+			ol.tooltip_text = "\n".join(lines)
+			ol.mouse_filter = Control.MOUSE_FILTER_STOP
+		g.add_child(ol)
 		g.add_child(UIKit.bar(b.reputation / 100.0, Color("#f9a825"), 100))
 		var sh := float(shares.get(b.id, 0.0))
 		var sb := UIKit.hbox(6)

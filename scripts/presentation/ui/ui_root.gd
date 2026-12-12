@@ -245,7 +245,7 @@ func _update_hud() -> void:
 	var debt := pb.ledger.balance("emprestimos")
 	top_labels["debt"].text = ("%s · dia %d" % [Money.fmt(debt), int(c.cfg("debt_due_day", 20))]) if debt > 0 else "Quitada!"
 	top_labels["debt"].add_theme_color_override("font_color", Color("#ffb3a8") if debt > 0 else Color("#c8f0a0"))
-	top_labels["date"].text = "Dia %d · %s · %s" % [c.day(), c.date_label(), Clock.hhmm(c.minute_of_day())]
+	top_labels["date"].text = "Dia %d · %s · %s · %s" % [c.day(), c.date_label(), MarketCircuit.today(c).get("name", ""), Clock.hhmm(c.minute_of_day())]
 	var wicons := {"sol": "sun", "nublado": "cloud", "calor": "heat", "chuva": "rain"}
 	var wid: String = wicons.get(c.weather.get("id", ""), "sun")
 	if top_icons["weather"].get_meta("id", "") != wid:
@@ -590,7 +590,7 @@ func _on_game_event(type: String, data: Dictionary) -> void:
 			open_panel("report", data)
 		"DAY_STARTED":
 			_refresh_tracker()
-			_toast("Dia %d começou · %s · %s" % [int(data["day"]), c.date_label(), str((data["weather"] as Dictionary).get("name", ""))], "info")
+			_toast("Dia %d começou · %s · %s · %s" % [int(data["day"]), c.date_label(), str(MarketCircuit.today(c).get("name", "")), str((data["weather"] as Dictionary).get("name", ""))], "info")
 			var debt := c.player_business().ledger.balance("emprestimos")
 			var due := int(c.cfg("debt_due_day", 20))
 			var left := due - int(data["day"])
@@ -599,6 +599,19 @@ func _on_game_event(type: String, data: Dictionary) -> void:
 				_toast("%s para quitar a dívida com a Cooperativa (%s em aberto). Pague no painel F." % [when, Money.fmt(debt)], "warn")
 		"DELIVERY_ARRIVED":
 			_toast("Entrega na banca: %s" % data.get("text", ""), "ok")
+		"FIADO_SETTLED":
+			if data.get("business_id", "") == c.player_business_id:
+				if int(data.get("lost", 0)) > 0:
+					_toast("Caderninho: recebeu %s, levou calote de %s." % [Money.fmt(int(data.get("received", 0))), Money.fmt(int(data.get("lost", 0)))], "warn")
+				else:
+					_toast("Caderninho: fregueses pagaram %s do fiado." % Money.fmt(int(data.get("received", 0))), "ok")
+		"BRANCH_DAY":
+			_toast("Segunda banca (%s): %d fregueses, %s em vendas.%s" % [data.get("market", ""), int(data.get("customers", 0)), Money.fmt(int(data.get("revenue", 0))), (" " + str(data["note"])) if data.has("note") else ""], "info")
+		"CANDIDATES_ARRIVED":
+			_toast("Chegaram candidatos novos procurando trabalho na feira (H).", "info")
+		"PAYABLE_CREATED":
+			if data.get("business_id", "") == c.player_business_id:
+				_toast("Faltou caixa: %s ficou em aberto (%s, com multa). Será cobrado assim que entrar dinheiro." % [data.get("memo", ""), Money.fmt(int(data.get("amount", 0)))], "warn")
 		"PRODUCT_EXPIRED":
 			if data.get("business_id", "") == c.player_business_id:
 				_toast("Estragou: %d %s (perda de %s)" % [int(data["qty"]), c.catalog.get_product(data["product_id"]).name, Money.fmt(int(data["cost"]))], "warn")
@@ -619,18 +632,20 @@ func _on_game_event(type: String, data: Dictionary) -> void:
 			_toast("A feira acabou. Encerre o dia para ver o resultado.", "info")
 		"COMPETITOR_PRICE_WAR":
 			_toast("%s está perdendo freguesia e baixou os preços. Confira a concorrência (M)." % data.get("name", ""), "warn")
+		"COMPETITOR_STRATEGY":
+			_toast("%s %s. Veja a concorrência (M)." % [data.get("name", ""), data.get("text", "")], "warn")
 		"COMPETITOR_UPGRADE":
 			_toast("%s investiu: %s." % [data.get("name", ""), data.get("upgrade", "")], "info")
 		"BUSINESS_CLOSED":
 			_toast("%s fechou as portas (%s)." % [data.get("name", ""), data.get("reason", "")], "story")
 		"STORY":
-			_story(str(data.get("id", "")))
+			_story(str(data.get("id", "")), data)
 			_refresh_tracker()
 		"GAME_OVER":
 			_game_over(data)
 
 
-func _story(id: String) -> void:
+func _story(id: String, data: Dictionary = {}) -> void:
 	match id:
 		"augusto_offer":
 			show_dialogue({
@@ -678,6 +693,14 @@ func _story(id: String) -> void:
 				"pages": [
 					"Vizinho, corre aqui! Os caminhões do Vértice vieram buscar o toldo e a balança digital. O Augusto mandou fechar a Vértice Express!",
 					"Disseram que \"a operação não atingiu as metas\". Metas! Freguês de feira não é meta, é vizinho. Hoje o café é por minha conta.",
+				],
+			})
+		"vertice_returns":
+			show_dialogue({
+				"speaker": "Seu Jorge",
+				"pages": [
+					"Vizinho... adivinha quem montou barraca de novo na esquina? O Augusto. Agora com outro nome: %s." % str(data.get("tactic", "")),
+					"Esse povo não larga o osso. Mas a gente já mandou eles embora uma vez, né? Fica de olho nos preços deles (M).",
 				],
 			})
 		"epilogue":
@@ -780,7 +803,7 @@ func _game_over(data: Dictionary, from_save: bool = false) -> void:
 	# A tela fica até a troca de cena: enter_game/show_main_menu limpam a camada de menus.
 	# Se o carregamento falhar, o jogador continua com as opções na tela.
 	if from_save:
-		h.add_child(UIKit.button("Nova campanha", func() -> void: request_new_game.emit()))
+		h.add_child(UIKit.button("Nova campanha", func() -> void: _pick_difficulty()))
 	else:
 		var lb := UIKit.button("Carregar último salvamento", func() -> void: request_continue.emit())
 		lb.disabled = not Game.has_save()
@@ -1143,10 +1166,27 @@ func _close_confirm() -> void:
 
 func _ask_new_campaign() -> void:
 	if not Game.has_save():
-		request_new_game.emit()
+		_pick_difficulty()
 		return
 	_confirm("Nova campanha", "Começar do zero? Os espaços 1 a 3 continuam guardados. O salvamento rápido e os automáticos passam a ser da nova campanha — para guardar a atual, salve-a num espaço antes.",
-		[["Começar nova campanha", func() -> void: request_new_game.emit()]])
+		[["Começar nova campanha", func() -> void: _pick_difficulty()]])
+
+
+## GD-07: escolha da dificuldade antes de começar.
+func _pick_difficulty() -> void:
+	var lines := PackedStringArray()
+	var opts: Array = []
+	for id in Difficulty.ORDER:
+		var d: Dictionary = Difficulty.all().get(id, {})
+		if d.is_empty():
+			continue
+		lines.append("%s — %s" % [d.get("name", id), d.get("blurb", "")])
+		opts.append([str(d.get("name", id)), func() -> void:
+			Game.next_difficulty = id
+			request_new_game.emit()])
+	_confirm("Dificuldade", "
+
+".join(lines), opts)
 
 
 func _ask_load_latest() -> void:

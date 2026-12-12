@@ -159,4 +159,14 @@ static func verify(c: Campaign) -> Dictionary:
 				return {"ok": false, "reason": "Estoque negativo em %s" % b.name}
 		if b.inventory.total_value() != b.ledger.balance("estoque"):
 			return {"ok": false, "reason": "Estoque físico (%d) difere do contábil (%d) em %s" % [b.inventory.total_value(), b.ledger.balance("estoque"), b.name]}
+		if FinanceService.payables_total(b) != b.ledger.balance("contas_pagar"):
+			return {"ok": false, "reason": "Contas a pagar (%d) diferem do razão (%d) em %s" % [FinanceService.payables_total(b), b.ledger.balance("contas_pagar"), b.name]}
+		if CreditService.receivables_total(b) != b.ledger.balance("fiado"):
+			return {"ok": false, "reason": "Fiado (%d) difere do razão (%d) em %s" % [CreditService.receivables_total(b), b.ledger.balance("fiado"), b.name]}
+		if not b.assets.is_empty():
+			var book := 0
+			for k in b.assets:
+				book += int(b.assets[k]["book"])
+			if book != b.ledger.balance("equipamentos"):
+				return {"ok": false, "reason": "Equipamentos (%d) diferem do razão (%d) em %s" % [book, b.ledger.balance("equipamentos"), b.name]}
 	return {"ok": true}

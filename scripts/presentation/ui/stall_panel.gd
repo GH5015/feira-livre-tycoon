@@ -28,6 +28,11 @@ func structure_key() -> String:
 		for u in c().cfg("upgrades", []):
 			parts.append("%s:%s:%s" % [u["id"], pb.has_upgrade(u["id"]), pb.cash() >= int(u["price"])])
 		return "|".join(parts)
+	if tab == 2:
+		parts.append_array([str(pb.cash()), str(pb.stats.get("ad_until_day", -1)), JSON.stringify(pb.stats.get("branch", {})), JSON.stringify(pb.stats.get("contracts", [])), str(pb.inventory.products_in("banca2")), str(ExpansionService.has_kombi(pb))])
+		for e in c().hired_by(pb.id):
+			parts.append("%s:%s" % [e.id, e.assignment])
+		return "|".join(parts)
 	parts.append_array([str(_near()), str(pb.xepa), str(pb.display.size()), str(pb.effective_slots()), str(pb.inventory.products_in("carrinho").size())])
 	for e in c().hired_by(pb.id):
 		parts.append("%s:%s" % [e.id, e.present_today])
@@ -43,8 +48,8 @@ func refresh() -> void:
 	_rows.clear()
 	_cash_label = null
 	var tabs := UIKit.hbox(6)
-	for i in range(2):
-		var names := ["Estoque, exposição e preços", "Melhorias da banca"]
+	for i in range(3):
+		var names := ["Estoque, exposição e preços", "Melhorias da banca", "Expansão"]
 		var b := UIKit.button(("▶ " if i == tab else "") + names[i], func() -> void:
 			tab = i
 			if i == 1:
@@ -54,8 +59,10 @@ func refresh() -> void:
 	content.add_child(tabs)
 	if tab == 0:
 		_build_stock(pb)
-	else:
+	elif tab == 1:
 		_build_upgrades(pb)
+	else:
+		_build_expansion(pb)
 
 
 func update_live() -> void:
@@ -91,6 +98,14 @@ func _build_stock(pb: Business) -> void:
 		Game.act(BusinessService.set_xepa(c(), pb.id, not pb.xepa)); rebuild())
 	xb.tooltip_text = "Depois das %s: todos os preços com %s de desconto. Atrai caçadores de xepa e desova o perecível." % [Clock.hhmm(int(c().cfg("xepa_from", 720))), Money.pct(c().xepa_discount(), 0)]
 	top.add_child(xb)
+	var sb := UIKit.button("Usar preços sugeridos", func() -> void:
+		for pid in pb.display:
+			BusinessService.set_price(c(), pb.id, pid, BusinessService.suggested_price(c(), pb, pid))
+		Game.flush()
+		EventBus.notify("Preços sugeridos aplicados aos produtos expostos.", "ok")
+		rebuild())
+	sb.tooltip_text = "A sugestão aprende com o último dia: o que esgotou sobe um pouco, o que encalhou desce."
+	top.add_child(sb)
 	top.add_child(UIKit.label("Exposição: %d/%d espaços" % [pb.display.size(), pb.effective_slots()], 17, UIKit.INK, true))
 	content.add_child(top)
 	var emps := c().hired_by(pb.id)
@@ -135,7 +150,7 @@ func _build_stock(pb: Business) -> void:
 		pr.add_child(UIKit.button("+50", func() -> void: _bump_price(pid, 50)))
 		g.add_child(pr)
 		var ref_l := UIKit.label("", 14, UIKit.MUTED)
-		ref_l.tooltip_text = "Preço de referência na região. Freguês sensível a preço compara com ele."
+		ref_l.tooltip_text = "Preço de referência na região (o freguês sensível a preço compara com ele) e o preço sugerido, que aprende com as vendas do último dia."
 		ref_l.mouse_filter = Control.MOUSE_FILTER_STOP
 		row["ref"] = ref_l
 		g.add_child(ref_l)
@@ -173,7 +188,7 @@ func _fill_row(pb: Business, pid: String, row: Dictionary) -> void:
 	(row["cost"] as Label).text = Money.fmt(cost) if cost > 0 else "-"
 	var price := int(pb.prices.get(pid, 0))
 	(row["price"] as Label).text = Money.fmt(price)
-	(row["ref"] as Label).text = Money.fmt(c().reference_price(pid))
+	(row["ref"] as Label).text = "%s · sug. %s" % [Money.fmt(c().reference_price(pid)), Money.fmt(BusinessService.suggested_price(c(), c().player_business(), pid))]
 	var margin := (float(price - cost) / float(price)) if price > 0 and cost > 0 else 0.0
 	var ml: Label = row["margin"]
 	ml.text = Money.pct(margin, 0) if cost > 0 else "-"
@@ -206,12 +221,119 @@ func _build_upgrades(pb: Business) -> void:
 		g.add_child(UIKit.label(str(u["name"]), 18, UIKit.INK, true))
 		g.add_child(UIKit.wrap_label(str(u["description"]), 15, UIKit.MUTED, 420))
 		g.add_child(UIKit.label(Money.fmt(int(u["price"])), 17))
-		var b := UIKit.button("Instalado ✔" if owned else "Comprar", func() -> void:
-			var r := Game.act(BusinessService.buy_upgrade(c(), pb.id, u["id"]))
-			if r.get("ok", false):
-				EventBus.notify("Nova melhoria: %s" % u["name"], "ok")
-			rebuild())
-		b.disabled = owned or pb.cash() < int(u["price"])
-		g.add_child(b)
+		if owned:
+			var resale := FinanceService.resale_value(c(), pb, u["id"])
+			var s := UIKit.button("Vender por %s" % Money.fmt(resale), func() -> void:
+				var r := Game.act(FinanceService.sell_upgrade(c(), pb.id, u["id"]))
+				if r.get("ok", false):
+					EventBus.notify("Vendeu %s por %s." % [u["name"], Money.fmt(int(r["price"]))], "ok")
+				rebuild())
+			g.add_child(s)
+		else:
+			var b := UIKit.button("Comprar", func() -> void:
+				var r := Game.act(BusinessService.buy_upgrade(c(), pb.id, u["id"]))
+				if r.get("ok", false):
+					EventBus.notify("Nova melhoria: %s" % u["name"], "ok")
+				rebuild())
+			b.disabled = pb.cash() < int(u["price"])
+			g.add_child(b)
 	content.add_child(g)
-	content.add_child(UIKit.label("Melhorias entram no balanço como equipamentos (ativo), não como despesa.", 14, UIKit.MUTED))
+	content.add_child(UIKit.wrap_label("Melhorias entram no balanço como equipamentos e perdem valor todo dia (depreciação em %d dias). Revendidas, rendem %d%% do valor que ainda têm." % [int(c().cfg("upgrade_life_days", 120)), int(float(c().cfg("resale_ratio", 0.6)) * 100)], 14, UIKit.MUTED, 900))
+
+## GD-01b: Kombi, segunda banca e contratos de fornecimento.
+func _build_expansion(pb: Business) -> void:
+	content.add_child(UIKit.label("Caixa: %s" % Money.fmt(pb.cash()), 18, UIKit.GREEN, true))
+	# Kombi
+	if ExpansionService.has_kombi(pb):
+		content.add_child(UIKit.label("Kombi na garagem: frete das compras só no combustível (%d%% do frete)." % int(float(c().cfg("kombi_freight_share", 0.35)) * 100), 16, UIKit.INK))
+	else:
+		var kb := UIKit.button("Comprar Kombi usada — %s" % Money.fmt(ExpansionService.KOMBI_PRICE), func() -> void:
+			if Game.act(ExpansionService.buy_kombi(c(), pb.id)).get("ok", false):
+				EventBus.notify("A Kombi é sua! Fretes mais baratos e dá pra abrir uma segunda banca.", "ok")
+			rebuild())
+		kb.disabled = pb.cash() < ExpansionService.KOMBI_PRICE
+		content.add_child(kb)
+	content.add_child(UIKit.separator())
+	# Segunda banca
+	var br := ExpansionService.branch(pb)
+	if br.is_empty():
+		var ob := UIKit.button("Abrir segunda banca — licença %s" % Money.fmt(ExpansionService.BRANCH_LICENSE), func() -> void:
+			if Game.act(ExpansionService.open_branch(c(), pb.id)).get("ok", false):
+				EventBus.notify("Segunda banca aberta. Escale um ajudante e mande mercadoria.", "ok")
+			rebuild())
+		ob.disabled = not ExpansionService.has_kombi(pb) or pb.cash() < ExpansionService.BRANCH_LICENSE
+		ob.tooltip_text = "Um ponto noutra feira do circuito, tocado por ajudantes. Precisa de Kombi."
+		content.add_child(ob)
+	else:
+		var m := ExpansionService.branch_market(c())
+		content.add_child(UIKit.label("Segunda banca — hoje na %s" % m["name"], 18, UIKit.WOOD_DARK, true))
+		var last: Dictionary = br.get("last", {})
+		if not last.is_empty():
+			content.add_child(UIKit.label("Último dia: %d fregueses, %s vendidos%s" % [int(last.get("customers", 0)), Money.fmt(int(last.get("revenue", 0))), (" — " + str(last["note"])) if last.has("note") else ""], 15, UIKit.INK))
+		var staff := UIKit.hbox(8)
+		for e in c().hired_by(pb.id):
+			var to_branch := e.assignment != "banca2"
+			staff.add_child(UIKit.button("%s: %s" % [e.name, "na banca 2 (trazer)" if not to_branch else "na principal (mandar)"], func() -> void:
+				Game.act(ExpansionService.assign(c(), pb.id, e.id, to_branch)); rebuild()))
+		if c().hired_by(pb.id).is_empty():
+			staff.add_child(UIKit.label("Contrate um ajudante (H) para tocar a segunda banca.", 15, UIKit.MUTED))
+		content.add_child(staff)
+		var g := UIKit.grid(4, 14, 6)
+		for pid in pb.inventory.all_products():
+			var here := pb.inventory.qty(pid, "banca")
+			var there := pb.inventory.qty(pid, "banca2")
+			if here + there <= 0:
+				continue
+			g.add_child(UIKit.label("%s: banca %d · banca 2 %d" % [c().catalog.get_product(pid).name, here, there], 15))
+			for step in [5, 20]:
+				var sb := UIKit.button("Mandar %d" % step, func() -> void:
+					Game.act(ExpansionService.send_stock(c(), pb.id, pid, step)); rebuild())
+				sb.disabled = here <= 0
+				g.add_child(sb)
+			var back := UIKit.button("Trazer tudo", func() -> void:
+				Game.act(ExpansionService.send_stock(c(), pb.id, pid, there, true)); rebuild())
+			back.disabled = there <= 0
+			g.add_child(back)
+		content.add_child(g)
+	content.add_child(UIKit.separator())
+	# Propaganda
+	var ads := UIKit.hbox(8)
+	ads.add_child(UIKit.label("Propaganda:", 17, UIKit.WOOD_DARK, true))
+	for kind in ExpansionService.ADS:
+		var ad: Dictionary = ExpansionService.ADS[kind]
+		var on: bool = kind == "radio" and ExpansionService.ad_active(c(), pb)
+		var abtn := UIKit.button(("%s — no ar até o dia %d" % [ad["name"], int(pb.stats.get("ad_until_day", 0))]) if on else "%s — %s" % [ad["name"], Money.fmt(int(ad["price"]))], func() -> void:
+			if Game.act(ExpansionService.advertise(c(), pb.id, kind)).get("ok", false):
+				EventBus.notify("%s contratado." % ad["name"], "ok")
+			rebuild())
+		abtn.disabled = on or pb.cash() < int(ad["price"])
+		abtn.tooltip_text = ("Traz %d%% mais gente à feira por %d dias." % [int(float(ad["crowd"]) * 100), int(ad["days"])]) if kind == "radio" else "+%.1f de reputação (uma vez por dia)." % float(ad["reputation"])
+		ads.add_child(abtn)
+	content.add_child(ads)
+	content.add_child(UIKit.separator())
+	# Contratos
+	content.add_child(UIKit.label("Contratos de fornecimento", 18, UIKit.WOOD_DARK, true))
+	content.add_child(UIKit.wrap_label("Entrega diária às 6h com preço travado %d%% abaixo do balcão, por 14 dias. Sem caixa, a entrega vira conta a pagar com multa; romper custa dois dias de entrega." % int(float(c().cfg("contract_discount", 0.1)) * 100), 14, UIKit.MUTED, 900))
+	var list := ExpansionService.contracts(pb)
+	for i in range(list.size()):
+		var k: Dictionary = list[i]
+		var row := UIKit.hbox(8)
+		row.add_child(UIKit.label("%d cx/dia de %s — %s, %s a caixa, até o dia %d" % [int(k["packs"]), c().catalog.get_product(str(k["product_id"])).name, c().get_supplier(str(k["supplier_id"])).name, Money.fmt(int(k["pack_price"])), int(k["until"])], 15))
+		row.add_child(UIKit.button("Romper", func() -> void:
+			Game.act(ExpansionService.cancel_contract(c(), pb.id, i)); rebuild()))
+		content.add_child(row)
+	var offer := UIKit.grid(3, 10, 4)
+	for pid in pb.display:
+		for sid in c().suppliers:
+			var s: Supplier = c().suppliers[sid]
+			if not s.sells(pid):
+				continue
+			offer.add_child(UIKit.label("%s — %s" % [c().catalog.get_product(pid).name, s.name], 14))
+			offer.add_child(UIKit.label(Money.fmt(s.pack_price(c().catalog.get_product(pid), c().month(), pb.id, c().day())) + " a caixa", 14, UIKit.MUTED))
+			offer.add_child(UIKit.button("Contratar 1 cx/dia", func() -> void:
+				var r := Game.act(ExpansionService.sign_contract(c(), pb.id, sid, pid, 1))
+				if r.get("ok", false):
+					EventBus.notify("Contrato assinado: %s a caixa." % Money.fmt(int(r["pack_price"])), "ok")
+				rebuild()))
+			break
+	content.add_child(offer)

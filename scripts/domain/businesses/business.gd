@@ -23,6 +23,13 @@ var ai: Dictionary = {}           ## estratégia da IA (markup, foco, ...)
 var stats: Dictionary = {"served": 0, "lost": 0, "sales": 0}
 var day_stats: Dictionary = {"served": 0, "lost": 0, "sales": 0, "revenue": 0, "sold_units": {}}
 var opened_day: int = 1
+## Bens depreciáveis: id -> {name, cost, book, life} (centavos; vida útil em dias). O saldo da
+## conta "equipamentos" é sempre a soma dos `book` (valor contábil).
+var assets: Dictionary = {}
+var payables: Array = []          ## contas a pagar: [{memo, amount, since_day}]
+var fiado := false                ## vende fiado para quem não tem o dinheiro todo (GD-03)
+var receivables: Array = []       ## fiado: [{name, profile_id, amount, day, due, risk}]
+var micro: Dictionary = {}        ## microcrédito: {principal, installment, next_due, late}
 
 
 func cash() -> int:
@@ -81,7 +88,8 @@ func to_dict() -> Dictionary:
 		"reputation": reputation, "upgrades": Array(upgrades), "is_open": is_open, "xepa": xepa,
 		"active": active, "attraction_until": attraction_until, "color": color.to_html(),
 		"ai": ai.duplicate(true), "stats": stats.duplicate(true), "day_stats": day_stats.duplicate(true),
-		"opened_day": opened_day,
+		"opened_day": opened_day, "assets": assets.duplicate(true), "payables": payables.duplicate(true),
+		"fiado": fiado, "receivables": receivables.duplicate(true), "micro": micro.duplicate(),
 	}
 
 
@@ -112,4 +120,24 @@ static func from_dict(d: Dictionary) -> Business:
 	b.stats = d.get("stats", b.stats)
 	b.day_stats = d.get("day_stats", b.day_stats)
 	b.opened_day = int(d.get("opened_day", 1))
+	var a: Variant = d.get("assets", {})
+	if a is Dictionary:
+		for k in a:
+			var row: Dictionary = a[k]
+			b.assets[str(k)] = {"name": str(row.get("name", k)), "cost": int(row.get("cost", 0)), "book": int(row.get("book", 0)), "life": int(row.get("life", 120))}
+	var pay: Variant = d.get("payables", [])
+	if pay is Array:
+		for p in pay:
+			if p is Dictionary:
+				b.payables.append({"memo": str(p.get("memo", "")), "amount": int(p.get("amount", 0)), "since_day": int(p.get("since_day", 1))})
+	b.fiado = d.get("fiado", false) == true
+	var rec: Variant = d.get("receivables", [])
+	if rec is Array:
+		for r in rec:
+			if r is Dictionary:
+				b.receivables.append({"name": str(r.get("name", "")), "profile_id": str(r.get("profile_id", "")), "amount": int(r.get("amount", 0)),
+					"day": int(r.get("day", 1)), "due": int(r.get("due", 1)), "risk": float(r.get("risk", 0.1))})
+	var mc: Variant = d.get("micro", {})
+	if mc is Dictionary and not (mc as Dictionary).is_empty():
+		b.micro = {"principal": int(mc.get("principal", 0)), "installment": int(mc.get("installment", 0)), "next_due": int(mc.get("next_due", 1)), "late": int(mc.get("late", 0))}
 	return b

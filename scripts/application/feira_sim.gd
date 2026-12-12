@@ -206,8 +206,8 @@ class SimCustomer:
 	func on_service_started() -> void:
 		state = S.SERVING
 
-	func on_served(by: String) -> void:
-		mind.begin_shopping(by)
+	func on_served(by: String, emp_id: String = "") -> void:
+		mind.begin_shopping(sim.c, by, emp_id)
 		_shop()
 
 	func _shop() -> void:

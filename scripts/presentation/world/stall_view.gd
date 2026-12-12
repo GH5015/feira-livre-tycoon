@@ -141,7 +141,7 @@ func sync_helpers() -> void:
 			n.position = Vector2(30 + i * 60, -_dir() * 22)
 			n.visible = Game.campaign.minute_of_day() < int(Game.config.get("feira_close", 780)) + 30
 	if owner_npc:
-		owner_npc.visible = b.active
+		owner_npc.visible = b.active and b.is_open
 
 
 func _process(delta: float) -> void:
@@ -182,8 +182,8 @@ func _draw() -> void:
 	var canopy_color := Color("#c0392b")
 	var title := deco_name
 	if b:
-		canopy_color = b.color if b.active else Color(0.45, 0.45, 0.45)
-		title = b.name if b.active else b.name + " (fechada)"
+		canopy_color = b.color if b.active and b.is_open else Color(0.45, 0.45, 0.45)
+		title = b.name if b.active and b.is_open else b.name + (" (fechada)" if not b.active else " (em outra feira hoje)")
 	elif deco_kind != "":
 		canopy_color = {"pastel": Color("#f2a63a"), "caldo": Color("#4a9a3a"), "flores": Color("#e84393"), "utilidades": Color("#3d7fd6"), "temperos": Color("#b55a1c")}.get(deco_kind, canopy_color)
 	_draw_canopy(canopy, canopy_color, dir)
@@ -269,6 +269,8 @@ func _draw_title(title: String, c: Rect2, dir: float) -> void:
 
 
 func _draw_products(b: Business, table: Rect2) -> void:
+	if not b.is_open:
+		return
 	var slots := b.effective_slots()
 	var per_row := int(ceil(slots / 2.0))
 	var cw := (table.size.x - 12) / per_row

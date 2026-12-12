@@ -35,6 +35,9 @@ var outbox: Array = []
 
 
 func cfg(key: String, default: Variant = null) -> Variant:
+	var ov := Difficulty.overrides(str(flags.get("difficulty", "normal")))
+	if ov.has(key):
+		return ov[key]
 	return config.get(key, default)
 
 
@@ -168,8 +171,13 @@ func to_dict() -> Dictionary:
 	for id in suppliers:
 		ss[id] = (suppliers[id] as Supplier).to_state()
 	var es: Dictionary = {}
+	var gen: Dictionary = {}
 	for id in employees:
-		es[id] = (employees[id] as Employee).to_state()
+		var emp: Employee = employees[id]
+		if emp.generated:
+			gen[id] = emp.to_dict()
+		else:
+			es[id] = emp.to_state()
 	return {
 		"version": VERSION,
 		"now": now,
@@ -181,6 +189,7 @@ func to_dict() -> Dictionary:
 		"player_business_id": player_business_id,
 		"supplier_state": ss,
 		"employee_state": es,
+		"generated_employees": gen,
 		"loyalty": loyalty.duplicate(true),
 		"player": player.duplicate(true),
 		"quests": quests.duplicate(true),
@@ -225,6 +234,11 @@ static func from_dict(d: Dictionary, catalog_value: ProductCatalog, config_value
 		for id in est:
 			if c.employees.has(id):
 				(c.employees[id] as Employee).apply_state(est[id])
+		var gen: Dictionary = d.get("generated_employees", {})
+		for id in gen:
+			var ge := Employee.from_dict(gen[id])
+			ge.generated = true
+			c.employees[id] = ge
 	else:
 		var ss: Dictionary = d.get("suppliers", {})
 		for id in ss:

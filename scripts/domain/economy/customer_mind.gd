@@ -15,6 +15,7 @@ var tried: Dictionary = {}       ## product_id -> [business_id]
 var wait := 0                    ## minutos na fila atual
 var business_id := ""            ## banca procurada / onde está
 var serving_by := ""
+var serving_emp: Employee = null ## ajudante que está atendendo (GD-02)
 var bought_here := false
 var haggled := false
 var pending: Dictionary = {}     ## pechincha esperando resposta do jogador
@@ -23,6 +24,8 @@ var exit_left := true
 var entry_dy := 0.0
 var exit_dy := 0.0
 var _items_here: Array = []
+
+const CHOICE_TEMPERATURE := 0.12   ## quanto menor, mais o freguês vai só na "melhor" banca
 
 
 ## Um freguês chegando à feira. Consome o fluxo "clientes" sempre na mesma ordem.
@@ -94,7 +97,7 @@ func choose(c: Campaign, stalls: Array) -> Dictionary:
 	if int(shopper["spent"]) >= int(shopper["budget"]) * 0.95:
 		return {}
 	for pid in wanted():
-		var best: Dictionary = {}
+		var options: Array = []
 		for st in stalls:
 			var b: Business = st["business"]
 			if b == null or not b.active or (tried.get(pid, []) as Array).has(b.id):
@@ -102,18 +105,38 @@ func choose(c: Campaign, stalls: Array) -> Dictionary:
 			var ev := DemandModel.evaluate(c, shopper, b, pid, int(st["queue"]), rng)
 			if not ev.has("utility"):
 				continue
-			if not ev["ok"] and int(ev["haggle_price"]) < 0:
+			# Na escolha vale a chance esperada de topar o preço (o sorteio é no balcão).
+			var p := float(ev.get("p_buy", 1.0))
+			if p < 0.01 and int(ev["haggle_price"]) < 0:
 				mark_tried(pid, b.id)
 				continue
-			var u: float = float(ev["utility"]) - (0.0 if ev["ok"] else 0.15)
-			if best.is_empty() or u > float(best["u"]):
-				best = {"u": u, "bid": b.id}
-		if best.is_empty():
+			options.append({"u": float(ev["utility"]) - (1.0 - p) * 0.15, "bid": b.id})
+		if options.is_empty():
 			(shopper["done"] as Array).append(pid)   # desistiu deste item
 			continue
-		business_id = best["bid"]
+		business_id = _pick(options)
 		return {"business_id": business_id, "product_id": pid}
 	return {}
+
+
+## Escolha logit (ECO-03): a banca com mais utilidade atrai mais, mas não todo mundo —
+## o freguês também segue hábito, caminho e gosto. Evita que um centavo vire toda a freguesia.
+func _pick(options: Array) -> String:
+	var best := -INF
+	for o in options:
+		best = maxf(best, float(o["u"]))
+	var weights: Array = []
+	var total := 0.0
+	for o in options:
+		var w := exp((float(o["u"]) - best) / CHOICE_TEMPERATURE)
+		weights.append(w)
+		total += w
+	var r := rng.randf() * total
+	for i in range(options.size()):
+		r -= float(weights[i])
+		if r <= 0.0:
+			return str(options[i]["bid"])
+	return str(options[-1]["bid"])
 
 
 # ------------------------------------------------------------ fila
@@ -139,8 +162,11 @@ func give_up(c: Campaign, reason: String) -> void:
 
 # ------------------------------------------------------------ compra na banca
 
-func begin_shopping(by: String) -> void:
+func begin_shopping(c: Campaign, by: String, emp_id: String = "") -> void:
 	serving_by = by
+	serving_emp = c.employees.get(emp_id) if c and emp_id != "" else null
+	# GD-02: um ajudante caprichoso no atendimento deixa o freguês mais satisfeito (e fiel).
+	shopper["service_bonus"] = (serving_emp.atendimento - 0.5) * 0.2 if serving_emp else 0.0
 	bought_here = false
 	haggled = false
 	_items_here = wanted()
@@ -178,6 +204,14 @@ func step(c: Campaign, player_here: bool) -> Dictionary:
 			var accept_ratio := 0.9 if b.is_player() else 0.92
 			if hp >= int(ev["price"]) * accept_ratio:
 				return buy(c, pid, int(ev["qty"]), hp, ev, true)
+			# GD-02: ajudante bom de conversa tenta contrapropor em vez de perder a venda.
+			if serving_emp and rng.randf() < serving_emp.atendimento:
+				var cp := Money.round_to((int(ev["price"]) + hp) / 2, 10)
+				var tolerance := float(ev.get("wtp", hp)) * (1.0 + rng.randf_range(0.0, 0.12) + serving_emp.atendimento * 0.05)
+				if float(cp) <= tolerance:
+					var r := buy(c, pid, int(ev["qty"]), cp, ev, true)
+					r["counter"] = true
+					return r
 		mark_tried(pid, b.id)
 		return {"kind": "reject_price", "product_id": pid}
 	return {"kind": "done"}

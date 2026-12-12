@@ -16,7 +16,7 @@ func _initialize() -> void:
 		"test_market_share", "test_demand_reacts_to_price", "test_ai_restocks_and_prices",
 		"test_freight_delivery_arrives", "test_day_close_report", "test_save_load_roundtrip",
 		"test_simulated_week", "test_debt_payment_and_quests", "test_epilogue_and_vertice_retreat", "test_ai_invests_and_price_war",
-		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes",
+		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty",
 	]
 	for t in tests:
 		_current = t
@@ -104,7 +104,7 @@ func test_new_campaign_consistent() -> void:
 	check(consistent(c), "campanha nova consistente")
 	var pb := c.player_business()
 	check(pb.cash() == 40000, "caixa inicial R$400 (=%s)" % Money.fmt(pb.cash()))
-	check(pb.ledger.balance("emprestimos") == 200000, "dívida inicial R$2000")
+	check(pb.ledger.balance("emprestimos") == int(c.cfg("starting_debt")), "dívida inicial %s (dificuldade normal)" % Money.fmt(int(c.cfg("starting_debt"))))
 	check(c.get_business("seu_jorge").inventory.total_qty("tomate") > 0 or c.get_business("seu_jorge").inventory.lots.size() > 0, "IA comprou mercadoria de manhã")
 
 
@@ -328,8 +328,9 @@ func test_debt_payment_and_quests() -> void:
 	QuestService.check(c)
 	check(QuestService.is_active(c, "q_ceasa"), "missão avançou")
 	check(not BusinessService.pay_debt(c, pb.id, 999999)["ok"], "não paga sem caixa")
+	var debt0 := pb.ledger.balance("emprestimos")
 	var r := BusinessService.pay_debt(c, pb.id, 10000)
-	check(r["ok"] and pb.ledger.balance("emprestimos") == 190000, "amortizou R$100")
+	check(r["ok"] and pb.ledger.balance("emprestimos") == debt0 - 10000, "amortizou R$100")
 	check(consistent(c), "consistente após pagamento")
 
 
@@ -589,3 +590,277 @@ func test_chapter_outcomes() -> void:
 	c2.flags["best_share"] = 0.9
 	QuestService.check(c2)
 	check(float(c2.flags.get("goal_share", 0.0)) == 0.0, "GD-04 participação de antes da missão não conta para a meta")
+
+func test_finance_costs() -> void:
+	# ECO-05: juros, parcela mínima, depreciação e revenda; ECO-04: nenhuma despesa some.
+	var c := new_campaign(900)
+	var pb := c.player_business()
+	var debt0 := pb.ledger.balance("emprestimos")
+	var equip0 := pb.ledger.balance("equipamentos")
+	DayService.close_day(c)
+	var d1 := pb.ledger.income_statement(Clock.day_start(1), Clock.day_start(2))
+	check(int(d1["despesas"]["juros"]) == int(round(debt0 * 0.004)) and pb.ledger.balance("emprestimos") == debt0 + int(d1["despesas"]["juros"]), "juros de 0,4%% ao dia somados à dívida (%s)" % Money.fmt(int(d1["despesas"]["juros"])))
+	check(int(d1["despesas"]["depreciacao"]) > 0 and pb.ledger.balance("equipamentos") == equip0 - int(d1["despesas"]["depreciacao"]), "depreciação lançada na DRE e no ativo")
+	check(consistent(c), "consistente após juros e depreciação")
+	# parcela mínima no dia 5 sem pagamento voluntário
+	for i in range(3):
+		DayService.close_day(c)
+	var before := pb.ledger.balance("emprestimos")
+	pb.ledger.post(c.now, "aporte de teste", [{"account": "caixa", "debit": 100000}, {"account": "capital", "credit": 100000}])
+	DayService.close_day(c)   # fecha o dia 5
+	var d5 := pb.ledger.income_statement(Clock.day_start(5), Clock.day_start(6))
+	check(pb.ledger.balance("emprestimos") <= before + int(d5["despesas"]["juros"]) - 30000, "parcela mínima de R$ 300 debitada no dia 5")
+	# pagamento voluntário conta para a parcela seguinte
+	BusinessService.pay_debt(c, pb.id, 30000)
+	for i in range(5):
+		DayService.close_day(c)
+	check(int(c.flags.get("loan_late", 0)) == 0, "quem paga por conta própria não leva multa de parcela")
+	# revenda de melhoria com deságio
+	BusinessService.buy_upgrade(c, pb.id, "toldo")
+	var price := FinanceService.resale_value(c, pb, "toldo")
+	var cash0 := pb.cash()
+	var r := FinanceService.sell_upgrade(c, pb.id, "toldo")
+	check(r["ok"] and pb.cash() == cash0 + price and price == 10800 and not pb.has_upgrade("toldo"), "revenda do toldo por 60%% do valor contábil (%s)" % Money.fmt(price))
+	check(consistent(c), "consistente após revenda")
+	# despesas sem caixa viram contas a pagar com multa e são quitadas depois
+	var c2 := new_campaign(901)
+	var b2 := c2.player_business()
+	b2.ledger.post(c2.now, "retirada de teste", [{"account": "capital", "debit": b2.cash()}, {"account": "caixa", "credit": b2.cash()}])
+	var emp_id: String = c2.employees.keys()[0]
+	BusinessService.hire(c2, b2.id, emp_id)
+	(c2.employees[emp_id] as Employee).present_today = true
+	DayService.close_day(c2)
+	var dd := b2.ledger.income_statement(Clock.day_start(1), Clock.day_start(2))
+	check(int(dd["despesas"]["taxas"]) == int(c2.cfg("market_fee_per_day", 1500)) and int(dd["despesas"]["salarios"]) == (c2.employees[emp_id] as Employee).salary, "sem caixa, taxa e diária continuam na DRE")
+	check(b2.ledger.balance("contas_pagar") > 0 and FinanceService.payables_total(b2) == b2.ledger.balance("contas_pagar") and consistent(c2), "o que não foi pago virou conta a pagar com multa")
+	b2.ledger.post(c2.now, "aporte de teste", [{"account": "caixa", "debit": 50000}, {"account": "capital", "credit": 50000}])
+	DayService.close_day(c2)
+	check(b2.ledger.balance("contas_pagar") == 0 and b2.payables.is_empty() and consistent(c2), "contas em aberto quitadas quando entra dinheiro")
+	SaveRepository.save(c2, "teste_fin")
+	var l: Dictionary = SaveRepository.load_campaign("teste_fin", c2.catalog, c2.config, c2.profiles)
+	check(l["ok"] and (l["campaign"] as Campaign).player_business().assets.size() == b2.assets.size(), "bens depreciáveis sobrevivem ao save")
+	SaveRepository.delete_slot("teste_fin")
+	# vitrine cheia: produto esgotado cede o lugar ao descarregar
+	var c3 := new_campaign(902)
+	var b3 := c3.player_business()
+	while b3.display.size() < b3.effective_slots():
+		b3.display.append(["tomate", "banana", "alface", "batata", "laranja", "mamao"][b3.display.size() % 6])
+	var gone := ""
+	for pid in b3.display:
+		if b3.inventory.qty(pid, "banca") <= 0:
+			gone = pid
+			break
+	PurchaseService.buy(c3, b3.id, "tonhao", "abacaxi", 1, "carry")
+	BusinessService.unload_cart(c3, b3.id)
+	check(b3.display.has("abacaxi") and not b3.display.has(gone), "vitrine cheia: %s esgotado cede lugar ao abacaxi" % gone)
+
+func test_price_suggestion() -> void:
+	# ECO-03: chance de compra contínua e sugestão que aprende com o último dia.
+	var prev := DemandModel.buy_probability(0.7)
+	var smooth := true
+	for i in range(1, 61):
+		var p := DemandModel.buy_probability(0.7 + i * 0.01)
+		if p > prev or prev - p > 0.03:
+			smooth = false
+		prev = p
+	check(smooth, "chance de compra cai sem saltos entre 70% e 130% do wtp")
+	var c := new_campaign(950)
+	var pb := c.player_business()
+	PurchaseService.buy(c, pb.id, "tonhao", "tomate", 1, "carry")
+	BusinessService.unload_cart(c, pb.id)
+	var base := BusinessService.suggested_price(c, pb, "tomate")
+	check(base >= Money.round_to(int(c.reference_price("tomate") * 1.2), 10), "sem histórico, sugere acima da referência (%s)" % Money.fmt(base))
+	pb.prices["tomate"] = 900
+	pb.stats["price_memory"] = {"tomate": {"price": 900, "sold": 10, "left": 0, "day": c.day()}}
+	var up := BusinessService.suggested_price(c, pb, "tomate")
+	pb.stats["price_memory"] = {"tomate": {"price": 900, "sold": 0, "left": 10, "day": c.day()}}
+	var down := BusinessService.suggested_price(c, pb, "tomate")
+	check(up > 900 and down < 900, "esgotou → sugere mais (%s); encalhou → sugere menos (%s)" % [Money.fmt(up), Money.fmt(down)])
+
+func test_staff() -> void:
+	# GD-02: candidatos semanais, salvos inteiros; atributos com efeito.
+	var c := new_campaign(960)
+	DayService.start_day(c)
+	var gen := []
+	for id in c.employees:
+		if (c.employees[id] as Employee).generated:
+			gen.append(id)
+	check(gen.size() == StaffService.PER_WEEK, "chegaram %d candidatos na semana 1" % gen.size())
+	var e: Employee = c.employees[gen[0]]
+	check(e.salary >= 3000 and e.salary <= 9000, "diária de mercado coerente (%s)" % Money.fmt(e.salary))
+	var r := SaveValidator.check(c.to_dict(), c.catalog)
+	check(r.is_empty(), "save com candidatos é válido (%s)" % r)
+	var c2 := Campaign.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())), c.catalog, c.config, c.profiles)
+	check(c2.employees.has(e.id) and (c2.employees[e.id] as Employee).name == e.name, "candidato sobrevive ao salvar/carregar")
+	BusinessService.hire(c, c.player_business_id, e.id)
+	c.now += 7 * 1440
+	DayService.start_day(c)
+	check(c.employees.has(e.id), "contratado não vai embora na troca de semana")
+	check(not c.employees.has(gen[1]) or (c.employees[gen[1]] as Employee).is_hired(), "não contratado da semana anterior foi embora")
+	# atendimento: satisfação e contraproposta
+	var good := Employee.new()
+	good.atendimento = 0.95
+	var bad := Employee.new()
+	bad.atendimento = 0.2
+	check(StaffService.salary_for(good) > StaffService.salary_for(bad), "atendimento melhor custa mais")
+	var m := CustomerMind.new()
+	m.shopper = {"budget": 10000, "spent": 0, "list": [], "done": []}
+	c.employees["x_good"] = good
+	m.begin_shopping(c, "employee", "x_good")
+	var hi := float(m.shopper["service_bonus"])
+	c.employees["x_bad"] = bad
+	m.begin_shopping(c, "employee", "x_bad")
+	check(hi > 0.0 and float(m.shopper["service_bonus"]) < 0.0, "atendimento muda a satisfação do freguês")
+	c.employees.erase("x_good")
+	c.employees.erase("x_bad")
+	var slow := Employee.new()
+	slow.velocidade = 0.2
+	var fast := Employee.new()
+	fast.velocidade = 0.9
+	check(slow.service_factor() > fast.service_factor(), "velocidade muda o tempo de atendimento")
+	var flaky := Employee.new()
+	flaky.confiabilidade = 0.4
+	var solid := Employee.new()
+	solid.confiabilidade = 0.95
+	check(flaky.absence_chance() > solid.absence_chance(), "confiabilidade muda a chance de falta")
+
+func test_credit() -> void:
+	# GD-03: fiado (risco de calote) e microcrédito (parcela obrigatória).
+	var c := new_campaign(970)
+	var pb := c.player_business()
+	PurchaseService.buy(c, pb.id, "tonhao", "tomate", 2, "carry")
+	BusinessService.unload_cart(c, pb.id)
+	var price := int(pb.prices["tomate"])
+	var shopper := {"name": "Seu Teste", "profile_id": c.profiles[0].id, "budget": price, "spent": 0, "qd": 0.0}
+	var ev := {"ref": price, "wtp": price, "quality": 1.0}
+	var r0 := ShoppingService.purchase(c, shopper, pb.id, "tomate", 3, price, ev, false, 0.0)
+	check(int(r0.get("qty", 1)) == 1 or not r0.has("fiado"), "sem fiado, freguês leva só o que pode pagar")
+	pb.fiado = true
+	var s2 := {"name": "Dona Fiada", "profile_id": c.profiles[0].id, "budget": price, "spent": 0, "qd": 0.0}
+	var r1 := ShoppingService.purchase(c, s2, pb.id, "tomate", 3, price, ev, false, 0.0)
+	check(int(r1.get("fiado", 0)) > 0 and pb.ledger.balance("fiado") == int(r1["fiado"]), "com fiado, o resto vai pro caderninho (%s)" % Money.fmt(int(r1.get("fiado", 0))))
+	var s3 := {"name": "Dona Fiada", "profile_id": c.profiles[0].id, "budget": 0, "spent": 0, "qd": 0.0}
+	check(CreditService.credit_room(c, pb, s3) == 0, "quem já deve não leva mais fiado")
+	check(SaveRepository.verify(c).get("ok", false), "razão bate com o caderninho")
+	# vencido há 3 dias sem pagar vira calote; nenhum centavo some
+	var owed := pb.ledger.balance("fiado")
+	pb.receivables[0]["risk"] = 1.0
+	c.now += 12 * 1440
+	CreditService.collect(c, pb)
+	check(pb.receivables.is_empty() and pb.ledger.balance("fiado") == 0 and pb.ledger.balance("calote") == owed, "fiado vencido vira calote de %s" % Money.fmt(owed))
+	# microcrédito
+	var c2 := new_campaign(971)
+	var b2 := c2.player_business()
+	var cash0 := b2.cash()
+	var t := CreditService.take_micro(c2, b2.id, 50000)
+	check(t.get("ok", false) and b2.cash() == cash0 + 50000 and b2.ledger.balance("microcredito") == 50000, "microcrédito libera o dinheiro")
+	check(not CreditService.take_micro(c2, b2.id, 50000).get("ok", false), "só um microcrédito por vez")
+	CreditService.micro_day(c2, b2)
+	check(b2.ledger.balance("microcredito") == 50100, "juros diários de 0,2%")
+	b2.ledger.post(c2.now, "saque teste", [{"account": "capital", "debit": b2.cash()}, {"account": "caixa", "credit": b2.cash()}])
+	c2.now += 7 * 1440
+	CreditService.micro_day(c2, b2)
+	check(int(b2.micro.get("late", 0)) == 1 and b2.ledger.balance("contas_pagar") > 0, "parcela sem caixa vira conta a pagar com multa")
+	check(SaveRepository.verify(c2).get("ok", false), "contabilidade fecha com microcrédito em atraso")
+	var c3 := Campaign.from_dict(JSON.parse_string(JSON.stringify(c2.to_dict())), c2.catalog, c2.config, c2.profiles)
+	check(int(c3.player_business().micro.get("late", 0)) == 1, "microcrédito sobrevive ao salvar/carregar")
+
+func test_circuit() -> void:
+	# GD-01a: três feiras na semana, cada uma com público e concorrência diferentes.
+	var seen := {}
+	for d in range(1, 8):
+		seen[str(MarketCircuit.for_day(d)["id"])] = true
+	check(seen.size() == 3, "a semana passa pelas 3 feiras")
+	check(str(MarketCircuit.for_day(1)["id"]) == "vila_esperanca", "o dia 1 é na feira da Dona Cida")
+	var comps := {}
+	var mixes := {}
+	for m in MarketCircuit.all():
+		comps[JSON.stringify(m["competitors"])] = true
+		mixes[JSON.stringify(m["profiles"])] = true
+	check(comps.size() == 3 and mixes.size() == 3, "cada feira tem concorrência e público próprios")
+	var c := new_campaign(980)
+	while str(MarketCircuit.today(c)["id"]) != "conjunto_operario":
+		c.now += 1440
+	DayService.start_day(c)
+	var fatima := c.get_business("emporio_fatima")
+	check(not fatima.is_open and fatima.offers(c.now, 0.0).is_empty(), "Empório da Fátima não vem ao Conjunto Operário")
+	check(c.get_business("seu_jorge").is_open, "Seu Jorge vem ao Conjunto Operário")
+	check(MarketCircuit.profile_mult(c, "tiao") > 1.0 and MarketCircuit.profile_mult(c, "chef_renata") < 1.0, "Conjunto Operário: mais caçador de xepa, menos restaurante")
+	var taxas0 := fatima.ledger.balance("taxas")
+	DayService.close_day(c)
+	check(fatima.ledger.balance("taxas") == taxas0, "quem não veio não paga taxa")
+	check(SaveRepository.verify(c).get("ok", false), "contabilidade fecha no circuito")
+
+func test_expansion() -> void:
+	# GD-01b: Kombi, segunda banca tocada por ajudante, contratos.
+	var c := new_campaign(990)
+	var pb := c.player_business()
+	pb.ledger.post(c.now, "aporte teste", [{"account": "caixa", "debit": 500000}, {"account": "capital", "credit": 500000}])
+	check(not ExpansionService.open_branch(c, pb.id).get("ok", false), "sem Kombi, sem segunda banca")
+	var fee0 := ExpansionService.freight_for(c, pb, 1500)
+	check(ExpansionService.buy_kombi(c, pb.id).get("ok", false), "comprou a Kombi")
+	check(ExpansionService.freight_for(c, pb, 1500) < fee0, "Kombi barateia o frete")
+	check(ExpansionService.open_branch(c, pb.id).get("ok", false), "abriu a segunda banca")
+	var emp_id := ""
+	for id in c.employees:
+		if not (c.employees[id] as Employee).is_hired():
+			emp_id = id
+			break
+	BusinessService.hire(c, pb.id, emp_id)
+	ExpansionService.assign(c, pb.id, emp_id, true)
+	check(StallQueue.present_employees(c, pb).is_empty(), "ajudante escalado na banca 2 não atende na principal")
+	PurchaseService.buy(c, pb.id, "tonhao", "tomate", 2, "carry")
+	BusinessService.unload_cart(c, pb.id)
+	var have := pb.inventory.qty("tomate", "banca")
+	ExpansionService.send_stock(c, pb.id, "tomate", have)
+	check(have > 0 and pb.inventory.qty("tomate", "banca2") == have and pb.inventory.qty("tomate", "banca") == 0, "mandou %d tomates para a banca 2" % have)
+	c.now = c.now - c.minute_of_day() + 780
+	var res := ExpansionService.run_branch_day(c, pb)
+	check(int(res.get("revenue", 0)) > 0 and int(pb.day_stats.get("revenue", 0)) == 0, "banca 2 vendeu %s sem entrar na participação da feira" % Money.fmt(int(res.get("revenue", 0))))
+	(c.employees[emp_id] as Employee).present_today = false
+	check(int(ExpansionService.run_branch_day(c, pb).get("revenue", -1)) == 0, "sem equipe presente, a banca 2 não abre")
+	var k := ExpansionService.sign_contract(c, pb.id, "tonhao", "tomate", 2)
+	check(k.get("ok", false), "contrato assinado")
+	var est0 := pb.ledger.balance("estoque")
+	ExpansionService.deliver_contracts(c, pb)
+	check(pb.ledger.balance("estoque") == est0 + int(k["pack_price"]) * 2, "entrega do contrato entra no estoque pelo preço travado")
+	check(ExpansionService.cancel_contract(c, pb.id, 0).get("ok", false) and ExpansionService.contracts(pb).is_empty(), "contrato rompido com multa")
+	check(SaveRepository.verify(c).get("ok", false), "contabilidade fecha com Kombi, banca 2 e contrato")
+	var c2 := Campaign.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())), c.catalog, c.config, c.profiles)
+	check(ExpansionService.has_kombi(c2.player_business()) and not ExpansionService.branch(c2.player_business()).is_empty() and (c2.employees[emp_id] as Employee).assignment == "banca2", "expansão sobrevive ao salvar/carregar")
+
+func test_ambition() -> void:
+	# GD-05: concorrente muda de postura visivelmente; Vértice derrotado volta com outra tática.
+	var c := new_campaign(11)
+	c.flags["augusto_choice"] = "recusou"
+	var sim := FeiraSim.new(c, FeiraBot.new("agressivo"))
+	var changed := ""
+	for d in range(14):
+		sim.run_day()
+		for b in c.active_businesses():
+			if not (b.ai.get("stance_log", []) as Array).is_empty() and changed == "":
+				changed = "%s no dia %d" % [b.name, c.day()]
+	check(changed != "", "um concorrente mudou de estratégia em 14 dias (%s)" % changed)
+	var v := c.get_business("vertice")
+	check(v != null, "Vértice chegou")
+	c.flags["vertice_streak"] = 2
+	var shares := {"vertice": 0.1}
+	DayService._vertice_pressure(c, shares, 0.5)
+	check(not v.active and int(c.flags.get("vertice_return_day", -1)) > c.day(), "Vértice saiu e marcou a volta")
+	c.now += (int(c.flags["vertice_return_day"]) - c.day()) * 1440
+	DayService.start_day(c)
+	check(v.active and int(c.flags.get("vertice_returns", 0)) == 1 and v.name.contains("Popular"), "Vértice voltou como %s" % v.name)
+	check(str((v.ai["stance_log"] as Array)[-1]["stance"]) == "retorno", "a volta aparece no histórico de estratégia")
+	check(SaveRepository.verify(c).get("ok", false), "contabilidade fecha após a volta do Vértice")
+
+func test_difficulty() -> void:
+	# GD-07: as predefinições mudam o começo e são lembradas no save.
+	var debts := {}
+	for id in Difficulty.ORDER:
+		var c := CampaignFactory.create(ProductCatalog.load_default(), CampaignFactory.load_config(), CustomerProfile.load_default(), 5, id)
+		var pb := c.player_business()
+		debts[id] = pb.ledger.balance("emprestimos")
+		check(pb.ledger.balance("emprestimos") == int(c.cfg("starting_debt")) and pb.ledger.is_balanced(), "%s: abertura com dívida de %s" % [id, Money.fmt(debts[id])])
+		var c2 := Campaign.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())), c.catalog, c.config, c.profiles)
+		check(c2.cfg("starting_debt") == c.cfg("starting_debt") and str(c2.flags["difficulty"]) == id, "%s: dificuldade sobrevive ao salvar/carregar" % id)
+	check(int(debts["tranquilo"]) < int(debts["normal"]) and int(debts["normal"]) < int(debts["dificil"]), "dívida cresce com a dificuldade")

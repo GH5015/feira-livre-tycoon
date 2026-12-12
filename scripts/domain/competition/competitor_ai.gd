@@ -10,6 +10,9 @@ extends RefCounted
 static func morning(c: Campaign, b: Business) -> void:
 	if not b.active or b.is_player():
 		return
+	if not MarketCircuit.attends(c, b):
+		b.is_open = false   # hoje está em outra feira do circuito
+		return
 	var focus: Array = b.ai.get("focus", [])
 	var supplier_ids: Array = b.ai.get("suppliers", ["tonhao"])
 	var last_sold: Dictionary = b.ai.get("last_sold", {})
@@ -135,6 +138,8 @@ static func midday(c: Campaign, b: Business) -> void:
 static func evening(c: Campaign, b: Business) -> void:
 	if not b.active or b.is_player():
 		return
+	if not b.is_open:
+		return   # dia noutra feira do circuito: nada a aprender aqui
 	var sold: Dictionary = b.day_stats.get("sold_units", {})
 	var last: Dictionary = b.ai.get("last_sold", {})
 	var markups: Dictionary = b.ai.get("markups", {})
@@ -163,6 +168,7 @@ static func evening(c: Campaign, b: Business) -> void:
 	b.ai["history"] = history
 	_react_to_share(c, b, history)
 	_invest(c, b, history)
+	_ambition(c, b, history)
 	# Falência: sem caixa nem estoque para continuar
 	if b.cash() < 3000 and b.inventory.total_value() < 3000:
 		b.active = false
@@ -210,3 +216,75 @@ static func _invest(c: Campaign, b: Business, history: Array) -> void:
 		if r.get("ok", false):
 			c.emit("COMPETITOR_UPGRADE", {"business_id": b.id, "name": b.name, "upgrade": r["name"]})
 		return
+
+
+## Ambição (GD-05): a cada 6 dias de feira, o dono revê a estratégia olhando faturamento e caixa,
+## e muda de postura de forma visível — amplia o mix, aposta em qualidade, enxuga ou parte para
+## o preço. Cada mudança vai para `ai.stance_log` e aparece para o jogador.
+const CATEGORIES := ["frutas", "legumes", "verduras", "graos", "laticinios"]
+const CATEGORY_NAMES := {"frutas": "frutas", "legumes": "legumes", "verduras": "verduras", "graos": "grãos", "laticinios": "laticínios"}
+
+
+static func _ambition(c: Campaign, b: Business, history: Array) -> void:
+	var reviewed := int(b.ai.get("reviewed_at", 0))
+	if history.size() - reviewed < 6 or history.size() < 6:
+		return
+	b.ai["reviewed_at"] = history.size()
+	var recent := 0
+	var before := 0
+	var n := mini(3, history.size() / 2)
+	for i in range(n):
+		recent += int(history[history.size() - 1 - i]["revenue"])
+		before += int(history[history.size() - 1 - n - i]["revenue"])
+	var avg_mk := 0.0
+	var markups: Dictionary = b.ai.get("markups", {})
+	for pid in markups:
+		avg_mk += float(markups[pid])
+	avg_mk = avg_mk / maxf(1.0, markups.size()) if not markups.is_empty() else float(b.ai.get("markup", 1.5))
+	var focus: Array = (b.ai.get("focus", []) as Array).duplicate()
+	var stance := ""
+	var text := ""
+	if b.cash() < 15000:
+		stance = "enxugar"
+		b.ai["budget_share"] = maxf(0.3, float(b.ai.get("budget_share", 0.6)) - 0.15)
+		if focus.size() > 1:
+			var dropped: String = focus.pop_back()
+			text = "está sem caixa: cortou compras e largou %s" % CATEGORY_NAMES.get(dropped, dropped)
+		else:
+			text = "está sem caixa e cortou as compras"
+	elif before > 0 and recent < before * 0.9 and avg_mk < 1.35:
+		stance = "qualidade"
+		b.ai["quality"] = "alta"
+		for pid in markups:
+			markups[pid] = clampf(float(markups[pid]) + 0.12, 1.15, 2.2)
+		text = "cansou da guerra de preços: agora compra mercadoria de primeira e cobra mais"
+	elif before > 0 and recent < before * 0.9:
+		stance = "preço"
+		for pid in markups:
+			markups[pid] = clampf(float(markups[pid]) - 0.1, 1.15, 2.2)
+		b.ai["aggressiveness"] = minf(0.95, float(b.ai.get("aggressiveness", 0.5)) + 0.1)
+		text = "perdeu freguesia e decidiu brigar no preço"
+	elif b.cash() > 120000 and recent >= before:
+		var options: Array = []
+		for cat in CATEGORIES:
+			if not focus.has(cat):
+				options.append(cat)
+		if options.is_empty():
+			return
+		stance = "expansão"
+		var cat: String = options[c.stream("ia_" + b.id).randi() % options.size()]
+		focus.append(cat)
+		b.ai["budget_share"] = minf(0.85, float(b.ai.get("budget_share", 0.6)) + 0.1)
+		b.ai["max_packs"] = float(b.ai.get("max_packs", 2.5)) + 0.5
+		text = "está com dinheiro sobrando e passou a vender %s" % CATEGORY_NAMES.get(cat, cat)
+	else:
+		return
+	b.ai["focus"] = focus
+	b.ai["markups"] = markups
+	if str(b.ai.get("stance", "")) == stance and stance != "expansão":
+		return
+	b.ai["stance"] = stance
+	var log: Array = b.ai.get("stance_log", [])
+	log.append({"day": c.day(), "stance": stance, "text": text})
+	b.ai["stance_log"] = log.slice(maxi(0, log.size() - 10))
+	c.emit("COMPETITOR_STRATEGY", {"business_id": b.id, "name": b.name, "stance": stance, "text": text})

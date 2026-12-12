@@ -77,6 +77,12 @@ static func check(camp: Variant, catalog: ProductCatalog) -> String:
 	for id in est:
 		if not (est[id] is Dictionary) or not _nums(est[id], EMPLOYEE_NUMS) or not _flags(est[id], ["present_today"]):
 			return "estado do funcionário '%s' inválido" % id
+	var gen: Variant = d.get("generated_employees", {})
+	if not (gen is Dictionary):
+		return "candidatos inválidos"
+	for id in gen:
+		if not _has(gen[id], ["id", "name"]) or not _nums(gen[id], EMPLOYEE_NUMS) or not _flags(gen[id], ["present_today"]):
+			return "candidato '%s' inválido" % id
 	var es: Dictionary = d.get("employees", {})
 	for id in es:
 		if not _has(es[id], ["id", "name"]) or not _nums(es[id], EMPLOYEE_NUMS) or not _flags(es[id], ["present_today"]):

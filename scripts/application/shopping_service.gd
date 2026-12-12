@@ -8,20 +8,34 @@ extends RefCounted
 static func purchase(c: Campaign, shopper: Dictionary, business_id: String, product_id: String, qty: int, price: int, ev: Dictionary, haggled: bool, wait_minutes: float) -> Dictionary:
 	var budget_left: int = int(shopper["budget"]) - int(shopper["spent"])
 	var affordable: int = budget_left / maxi(price, 1)
+	var credit := 0
+	if affordable < qty:
+		# GD-03: banca que vende fiado completa a compra no caderninho, até o limite.
+		var room := CreditService.credit_room(c, c.get_business(business_id), shopper)
+		var with_credit: int = mini(qty, (budget_left + room) / maxi(price, 1))
+		if room > 0 and with_credit > affordable:
+			credit = with_credit * price - maxi(budget_left, 0)
+			affordable = with_credit
 	qty = mini(qty, affordable)
 	if qty <= 0:
 		# Falta de dinheiro do freguês não é culpa da banca: não mexe em reputação nem fidelidade.
 		return {"ok": false, "reason": "sem orçamento"}
+	credit = clampi(credit, 0, qty * price)
 	var res := SaleService.sell(c, business_id, product_id, qty, price, str(shopper.get("name", "")))
 	if not res["ok"]:
 		return res
-	shopper["spent"] = int(shopper["spent"]) + qty * price
+	if credit > 0:
+		CreditService.register_fiado(c, c.get_business(business_id), shopper, credit)
+		res["fiado"] = credit
+	shopper["spent"] = int(shopper["spent"]) + qty * price - credit
 	var ref: int = int(ev.get("ref", price))
 	var wtp: float = float(ev.get("wtp", price))
 	var sat := 0.55 + (wtp - float(price)) / float(maxi(ref, 1)) * 0.6
 	sat += (float(res["quality"]) - float(shopper["qd"])) * 0.4
 	sat += 0.08 if haggled else 0.0
 	sat -= wait_minutes * 0.015
+	sat += float(shopper.get("service_bonus", 0.0))
+	sat += 0.1 if credit > 0 else 0.0
 	register_outcome(c, shopper, business_id, clampf(sat, 0.0, 1.0), true)
 	return res
 

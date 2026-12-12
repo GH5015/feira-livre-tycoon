@@ -11,16 +11,26 @@ const ACCOUNTS := {
 	"caixa": {"name": "Caixa", "type": "asset"},
 	"estoque": {"name": "Estoque", "type": "asset"},
 	"equipamentos": {"name": "Equipamentos", "type": "asset"},
+	"fiado": {"name": "Fiado a receber", "type": "asset"},
+	"aplicacao": {"name": "Aplicação na cooperativa", "type": "asset"},
 	"emprestimos": {"name": "Empréstimos", "type": "liability"},
+	"contas_pagar": {"name": "Contas a pagar", "type": "liability"},
+	"microcredito": {"name": "Microcrédito", "type": "liability"},
 	"capital": {"name": "Capital social", "type": "equity"},
 	"receita_vendas": {"name": "Receita de vendas", "type": "revenue"},
+	"rendimentos": {"name": "Rendimentos da aplicação", "type": "revenue"},
 	"cmv": {"name": "CMV", "type": "expense"},
 	"salarios": {"name": "Salários", "type": "expense"},
 	"fretes": {"name": "Fretes", "type": "expense"},
 	"taxas": {"name": "Taxas da feira", "type": "expense"},
 	"perdas": {"name": "Perdas e quebras", "type": "expense"},
+	"juros": {"name": "Juros e multas", "type": "expense"},
+	"depreciacao": {"name": "Depreciação", "type": "expense"},
+	"baixas": {"name": "Perda na venda de equipamentos", "type": "expense"},
+	"calote": {"name": "Fiado não pago (calote)", "type": "expense"},
+	"marketing": {"name": "Propaganda", "type": "expense"},
 }
-const EXPENSE_ACCOUNTS := ["salarios", "fretes", "taxas", "perdas"]
+const EXPENSE_ACCOUNTS := ["salarios", "fretes", "taxas", "perdas", "juros", "depreciacao", "baixas", "calote", "marketing"]
 
 var entries: Array = []          ## lançamentos recentes: [{id, at, memo, tag, lines:[{account, debit, credit}]}]
 var _balances: Dictionary = {}   ## account -> débito - crédito (todo o histórico)
@@ -137,26 +147,33 @@ func income_statement(from_at: int, to_at: int) -> Dictionary:
 		expenses[acc] = v
 		total_exp += v
 	var gross := revenue - cmv
+	var other := int(t.get("rendimentos", 0))
 	return {
+		"outras_receitas": other,
 		"faturamento": revenue,
 		"cmv": cmv,
 		"lucro_bruto": gross,
 		"despesas": expenses,
 		"despesas_total": total_exp,
-		"resultado": gross - total_exp,
+		"resultado": gross - total_exp + other,
 		"margem_bruta": (float(gross) / float(revenue)) if revenue > 0 else 0.0,
 	}
 
 
 func balance_sheet() -> Dictionary:
-	var assets := balance("caixa") + balance("estoque") + balance("equipamentos")
-	var liabilities := balance("emprestimos")
+	var assets := balance("caixa") + balance("estoque") + balance("equipamentos") + balance("fiado") + balance("aplicacao")
+	var liabilities := balance("emprestimos") + balance("contas_pagar") + balance("microcredito")
 	return {
 		"caixa": balance("caixa"),
 		"estoque": balance("estoque"),
 		"equipamentos": balance("equipamentos"),
+		"fiado": balance("fiado"),
+		"aplicacao": balance("aplicacao"),
 		"ativo_total": assets,
-		"emprestimos": liabilities,
+		"emprestimos": balance("emprestimos"),
+		"contas_pagar": balance("contas_pagar"),
+		"microcredito": balance("microcredito"),
+		"passivo_total": liabilities,
 		"patrimonio_liquido": assets - liabilities,
 	}
 

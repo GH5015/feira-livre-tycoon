@@ -27,11 +27,12 @@ static func load_config() -> Dictionary:
 	return d if d is Dictionary else {}
 
 
-static func create(catalog: ProductCatalog, config: Dictionary, profiles: Array[CustomerProfile], seed_value: int = 0) -> Campaign:
+static func create(catalog: ProductCatalog, config: Dictionary, profiles: Array[CustomerProfile], seed_value: int = 0, difficulty: String = "normal") -> Campaign:
 	var c := Campaign.new()
 	c.catalog = catalog
 	c.config = config
 	c.profiles = profiles
+	c.flags["difficulty"] = difficulty if Difficulty.all().has(difficulty) else "normal"
 	c.seed_value = seed_value if seed_value != 0 else int(Time.get_unix_time_from_system())
 	c.rng.seed = c.seed_value
 	c.now = int(config.get("start_day_minute", 300))
@@ -60,15 +61,16 @@ static func create(catalog: ProductCatalog, config: Dictionary, profiles: Array[
 		stock_value += unit_cost * int(leftovers[pid])
 		pb.display.append(pid)
 		pb.prices[pid] = Money.round_to(p.base_price, 10)
-	var cash := int(config.get("starting_cash", 40000))
-	var equip := int(config.get("starting_equipment", 160000))
-	var debt := int(config.get("starting_debt", 200000))
+	var cash := int(c.cfg("starting_cash", 40000))
+	var equip := int(c.cfg("starting_equipment", 160000))
+	var debt := int(c.cfg("starting_debt", 200000))
 	pb.ledger.post(c.now, "Abertura: herança da Banca da Cida e empréstimo da enchente", [
 		{"account": "caixa", "debit": cash},
 		{"account": "estoque", "debit": stock_value},
 		{"account": "equipamentos", "debit": equip},
 		{"account": "emprestimos", "credit": debt},
-		{"account": "capital", "credit": cash + stock_value + equip - debt},
+		# Dívida maior que os bens (dificuldades altas): o capital começa negativo.
+		{"account": "capital", "credit": maxi(0, cash + stock_value + equip - debt), "debit": maxi(0, debt - cash - stock_value - equip)},
 	], "abertura")
 
 	# --- Concorrentes independentes ---
@@ -102,6 +104,8 @@ static func create(catalog: ProductCatalog, config: Dictionary, profiles: Array[
 
 static func _add_business(c: Campaign, b: Business) -> void:
 	b.opened_day = c.day()
+	if not b.is_player() and b.ai.has("markup"):
+		b.ai["markup"] = float(b.ai["markup"]) * float(c.cfg("ai_markup_mult", 1.0))
 	c.businesses[b.id] = b
 	c.business_order.append(b.id)
 

@@ -12,14 +12,15 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	if not args.is_empty() and str(args[0]).is_valid_int():
 		days = int(args[0])
+	var difficulty := str(args[1]) if args.size() > 1 else "normal"
 	var catalog := ProductCatalog.load_default()
 	var config := CampaignFactory.load_config()
 	var profiles := CustomerProfile.load_default()
 	var csv: Array[String] = ["estrategia,seed,dias,faturamento_total,lucro_total,share_medio,divida_restante,dia_divida_paga,capitulo,desfecho,patrimonio_liquido,pechinchas"]
-	print("Simulação fiel: %d dias, seeds %s" % [days, str(SEEDS)])
+	print("Simulação fiel: %d dias, seeds %s, dificuldade %s" % [days, str(SEEDS), difficulty])
 	for strategy in FeiraBot.STRATEGIES:
 		for seed_value in SEEDS:
-			var c := CampaignFactory.create(catalog, config, profiles, seed_value)
+			var c := CampaignFactory.create(catalog, config, profiles, seed_value, difficulty)
 			c.flags["talked_cida"] = true
 			c.flags["augusto_choice"] = "recusou"
 			Tutorial.turn_off(c)
@@ -29,7 +30,10 @@ func _initialize() -> void:
 			var share := 0.0
 			var paid_day := -1
 			var played := 0
-			for rep in sim.run_days(days):
+			for d in range(days):
+				if not c.game_over.is_empty():
+					break
+				var rep := sim.run_day()
 				played += 1
 				revenue += int(rep["dre"]["faturamento"])
 				profit += int(rep["dre"]["resultado"])
@@ -48,9 +52,9 @@ func _initialize() -> void:
 				Money.fmt(pb.ledger.balance("emprestimos")), str(paid_day) if paid_day > 0 else "—", ending, Money.fmt(pl), sim.haggles])
 			csv.append("%s,%d,%d,%d,%d,%.4f,%d,%d,%s,%s,%d,%d" % [strategy, seed_value, played, revenue, profit, share / maxf(played, 1),
 				pb.ledger.balance("emprestimos"), paid_day, str(bool(c.flags.get("chapter1_complete", false))), ending, pl, sim.haggles])
-	var f := FileAccess.open("user://balanceamento.csv", FileAccess.WRITE)
+	var f := FileAccess.open("user://balanceamento_%s.csv" % difficulty, FileAccess.WRITE)
 	if f:
 		f.store_string("\n".join(csv) + "\n")
 		f.close()
-		print("CSV: %s" % ProjectSettings.globalize_path("user://balanceamento.csv"))
+		print("CSV: %s" % ProjectSettings.globalize_path("user://balanceamento_%s.csv" % difficulty))
 	quit(0)

@@ -36,6 +36,8 @@ func refresh() -> void:
 	_row(g, "= Lucro bruto", dre["lucro_bruto"], true)
 	for k in dre["despesas"]:
 		_row(g, "(-) %s" % Ledger.ACCOUNTS[k]["name"], -int(dre["despesas"][k]))
+	if int(dre.get("outras_receitas", 0)) > 0:
+		_row(g, "(+) Rendimentos da aplicação", dre["outras_receitas"])
 	_row(g, "= Resultado líquido", dre["resultado"], true)
 	left.add_child(g)
 	left.add_child(UIKit.label("Margem bruta: %s" % Money.pct(dre["margem_bruta"]), 16, UIKit.MUTED))
@@ -48,8 +50,16 @@ func refresh() -> void:
 	_row(g2, "Caixa", bs["caixa"])
 	_row(g2, "Estoque (a custo)", bs["estoque"])
 	_row(g2, "Equipamentos", bs["equipamentos"])
+	if int(bs["fiado"]) > 0:
+		_row(g2, "Fiado a receber", bs["fiado"])
+	if int(bs["aplicacao"]) > 0:
+		_row(g2, "Aplicação", bs["aplicacao"])
 	_row(g2, "Ativo total", bs["ativo_total"], true)
 	_row(g2, "Empréstimos", -int(bs["emprestimos"]))
+	if int(bs["contas_pagar"]) > 0:
+		_row(g2, "Contas a pagar", -int(bs["contas_pagar"]))
+	if int(bs["microcredito"]) > 0:
+		_row(g2, "Microcrédito", -int(bs["microcredito"]))
 	_row(g2, "Patrimônio líquido", bs["patrimonio_liquido"], true)
 	mid.add_child(g2)
 	cols.add_child(mid)
@@ -61,6 +71,12 @@ func refresh() -> void:
 	if debt > 0:
 		right.add_child(UIKit.label("Saldo devedor: %s" % Money.fmt(debt), 18, UIKit.RED, true))
 		right.add_child(UIKit.label("Vence no fim do dia %d (faltam %d dias)" % [due, maxi(0, due - c().day())], 16, UIKit.INK))
+		var every := int(c().cfg("loan_installment_every", 5))
+		var next_due := (c().day() / every + (0 if c().day() % every == 0 else 1)) * every
+		var minimum := mini(int(c().cfg("loan_installment", 30000)), debt)
+		var paid_w := int(c().flags.get("loan_paid_window", 0))
+		right.add_child(UIKit.label("Juros: %.1f%% ao dia (%s hoje)" % [FinanceService.daily_rate(c()) * 100.0, Money.fmt(int(round(debt * FinanceService.daily_rate(c()))))], 15, UIKit.INK))
+		right.add_child(UIKit.label(("Parcela mínima de %s no dia %d: já pago %s" % [Money.fmt(minimum), next_due, Money.fmt(mini(paid_w, minimum))]) if paid_w < minimum else "Parcela mínima do dia %d já está paga." % next_due, 15, UIKit.INK if paid_w < minimum else UIKit.GREEN))
 		var pay := UIKit.hbox(6)
 		for amt in [5000, 10000, 50000]:
 			var b := UIKit.button("Pagar %s" % Money.fmt(amt), func() -> void: _pay(amt))
@@ -73,6 +89,8 @@ func refresh() -> void:
 		right.add_child(UIKit.wrap_label("Cuidado: pagar demais pode deixar você sem capital de giro para comprar mercadoria amanhã.", 14, UIKit.MUTED, 380))
 	else:
 		right.add_child(UIKit.label("QUITADA! A banca é sua de verdade.", 18, UIKit.GREEN, true))
+	right.add_child(UIKit.separator())
+	_build_credit(right, pb)
 	right.add_child(UIKit.separator())
 	right.add_child(UIKit.label("Indicadores de hoje", 18, UIKit.WOOD_DARK, true))
 	var ds := pb.day_stats
@@ -196,3 +214,47 @@ func _draw_chart(ch: Control, rows: Array, top: int) -> void:
 		ch.draw_polyline(pts, Color("#1565c0"), 3.0, true)
 	for pt in pts:
 		ch.draw_circle(pt, 4.0, Color("#1565c0"))
+
+## GD-03: caderninho do fiado e microcrédito da cooperativa.
+func _build_credit(box: VBoxContainer, pb: Business) -> void:
+	box.add_child(UIKit.label("Crédito", 18, UIKit.WOOD_DARK, true))
+	var fb := UIKit.button("Vender fiado: %s" % ("SIM" if pb.fiado else "não"), func() -> void:
+		pb.fiado = not pb.fiado
+		Game.flush()
+		rebuild())
+	fb.tooltip_text = "Freguês sem o dinheiro todo leva e paga em até %d dias (até %s por compra, %s no total). Fica mais fiel — mas alguns dão calote." % [int(c().cfg("fiado_days", 7)), Money.fmt(int(c().cfg("fiado_max_sale", 2500))), Money.fmt(int(c().cfg("fiado_limit", 40000)))]
+	box.add_child(fb)
+	if not pb.receivables.is_empty():
+		box.add_child(UIKit.label("No caderninho: %d fregueses, %s" % [pb.receivables.size(), Money.fmt(CreditService.receivables_total(pb))], 15, UIKit.INK))
+	var ap := pb.ledger.balance("aplicacao")
+	var arow := UIKit.hbox(6)
+	arow.add_child(UIKit.label("Aplicação: %s" % Money.fmt(ap), 15, UIKit.INK))
+	for amt in [10000, 50000]:
+		var db := UIKit.button("Aplicar %s" % Money.fmt(amt), func() -> void:
+			Game.act(CreditService.deposit(c(), pb.id, amt)); rebuild())
+		db.disabled = pb.cash() < amt
+		db.tooltip_text = "Rende %.2f%% ao dia. Dinheiro aplicado não fica à mão para comprar mercadoria." % (float(c().cfg("savings_daily_rate", 0.0005)) * 100.0)
+		arow.add_child(db)
+	var wb := UIKit.button("Resgatar tudo", func() -> void:
+		Game.act(CreditService.withdraw(c(), pb.id, ap)); rebuild())
+	wb.disabled = ap <= 0
+	arow.add_child(wb)
+	box.add_child(arow)
+	var mbal := pb.ledger.balance("microcredito")
+	if mbal > 0:
+		box.add_child(UIKit.label("Microcrédito: deve %s · parcela de %s no dia %d" % [Money.fmt(mbal), Money.fmt(int(pb.micro.get("installment", 0))), int(pb.micro.get("next_due", 0))], 15, UIKit.RED if int(pb.micro.get("late", 0)) > 0 else UIKit.INK))
+		var pm := UIKit.button("Quitar microcrédito", func() -> void:
+			Game.act(CreditService.pay_micro(c(), pb.id, mbal)); rebuild())
+		pm.disabled = pb.cash() < mbal
+		box.add_child(pm)
+	else:
+		var row := UIKit.hbox(6)
+		for amt in CreditService.MICRO_OPTIONS:
+			var mb := UIKit.button("Pegar %s" % Money.fmt(amt), func() -> void:
+				var r := Game.act(CreditService.take_micro(c(), pb.id, amt))
+				if r.get("ok", false):
+					EventBus.notify("Microcrédito liberado: %s. Parcela semanal de %s." % [Money.fmt(amt), Money.fmt(int(r["installment"]))], "ok")
+				rebuild())
+			mb.tooltip_text = "Cooperativa da Vila: %.1f%% ao dia, 4 parcelas semanais. Atrasou, paga multa e perde reputação." % (float(c().cfg("micro_daily_rate", 0.002)) * 100.0)
+			row.add_child(mb)
+		box.add_child(row)

@@ -154,8 +154,8 @@ func on_service_started() -> void:
 
 
 ## Atendimento concluído: compra os itens da lista que esta banca oferece.
-func on_served(by: String) -> void:
-	mind.begin_shopping(by)
+func on_served(by: String, emp_id: String = "") -> void:
+	mind.begin_shopping(Game.campaign, by, emp_id)
 	_shop_step()
 
 

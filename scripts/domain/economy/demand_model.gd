@@ -65,15 +65,28 @@ static func evaluate(c: Campaign, shopper: Dictionary, b: Business, product_id: 
 		utility += 0.06
 	utility -= queue_len * 0.04
 	utility += float(shopper.get("noise", 0.0))
-	var ok := float(price) <= wtp
+	# ECO-03: aceitar o preço é uma probabilidade que cai suavemente em volta da disposição
+	# a pagar (sem "precipício"): ~77% a 85% do wtp, 56% no wtp, ~34% a 115%, ~18% a 130%.
+	var r := rng if rng else c.rng
+	var p_buy := buy_probability(float(price) / maxf(wtp, 1.0))
+	var ok := r.randf() < p_buy
 	var ratio := wtp / float(maxi(price, 1))
-	var base_qty := float(shopper.get("qty_mult", 1.0)) * (1.0 + (rng if rng else c.rng).randf() * 0.8)
+	var base_qty := float(shopper.get("qty_mult", 1.0)) * (1.0 + r.randf() * 0.8)
 	var qty := int(round(base_qty * clampf(pow(ratio, p.elasticity), 0.5, 1.8)))
 	qty = clampi(qty, 1, offer["qty"])
 	var haggle_price := -1
-	if not ok and float(price) <= wtp * 1.22:
+	if not ok and float(price) <= wtp * 1.35:
 		haggle_price = maxi(10, int(floor(wtp / 10.0)) * 10)
-	return {"ok": ok, "utility": utility, "wtp": wtp, "price": price, "quality": quality, "qty": qty, "haggle_price": haggle_price, "ref": ref}
+	return {"ok": ok, "utility": utility, "wtp": wtp, "price": price, "quality": quality, "qty": qty, "haggle_price": haggle_price, "ref": ref, "p_buy": p_buy}
+
+
+const BUY_SPREAD := 0.17   ## largura da transição "compro / não compro" em volta do wtp
+const BUY_CENTER := 1.04   ## razão preço/wtp em que metade dos fregueses ainda compra
+
+
+## Chance de aceitar o preço da plaquinha, pela razão preço / disposição a pagar.
+static func buy_probability(price_ratio: float) -> float:
+	return 1.0 / (1.0 + exp((price_ratio - BUY_CENTER) / BUY_SPREAD))
 
 
 ## Fregueses que chegam à feira neste minuto (valor esperado; a parte fracionária é sorteada).
@@ -82,8 +95,12 @@ static func spawn_rate(c: Campaign) -> float:
 	var rate := float(c.cfg("customer_spawn_per_minute", 0.55))
 	rate *= flow_factor(m, int(c.cfg("feira_open", 420)), int(c.cfg("feira_close", 780)))
 	rate *= float(c.weather.get("customer_mult", 1.0))
+	rate *= float(MarketCircuit.today(c).get("crowd", 1.0))
 	var avg_rep := 0.0
-	var bs := c.active_businesses()
+	var bs: Array[Business] = []
+	for ab in c.active_businesses():
+		if ab.is_open:
+			bs.append(ab)
 	for b in bs:
 		avg_rep += b.reputation
 	avg_rep /= maxf(1.0, bs.size())
@@ -91,6 +108,8 @@ static func spawn_rate(c: Campaign) -> float:
 	rate *= 1.0 + 0.12 * (bs.size() - 3)  # mais bancas atraem mais gente para a feira
 	if c.player_business().attraction_until > c.now:
 		rate *= 1.25
+	if ExpansionService.ad_active(c, c.player_business()):
+		rate *= 1.0 + float(ExpansionService.ADS["radio"]["crowd"])
 	return rate
 
 
@@ -163,7 +182,7 @@ static func pick_profile(c: Campaign, rng: RandomNumberGenerator) -> CustomerPro
 	var total := 0.0
 	var ws: Array = []
 	for p in c.profiles:
-		var w := p.weight
+		var w := p.weight * MarketCircuit.profile_mult(c, p.id)
 		if m < p.hour_from or m > p.hour_to:
 			w *= 0.08
 		total += w

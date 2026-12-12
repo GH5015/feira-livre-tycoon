@@ -9,7 +9,7 @@ const QUESTS := {
 	"q_freguesia": {"title": "Primeira freguesia", "desc": "Fature R$ 80,00 em vendas. Fique perto da banca para atender — e use o pregão (G)!", "next": ["q_fechar"]},
 	"q_fechar": {"title": "Fim de expediente", "desc": "Depois das 13h a feira fecha. Encerre o dia (botão no topo) e confira o relatório.", "next": ["q_ajudante", "q_divida", "q_share"]},
 	"q_ajudante": {"title": "Dando conta do recado", "desc": "Contrate um ajudante (tecla H) para atender quando você estiver na CEASA.", "next": []},
-	"q_divida": {"title": "A dívida da enchente", "desc": "Quite os R$ 2.000,00 com a Cooperativa de Crédito até o fim do dia 20 (tecla F). Se não pagar, perde a banca.", "next": [], "main": true},
+	"q_divida": {"title": "A dívida da enchente", "desc": "Quite a dívida com a Cooperativa de Crédito até o fim do dia 20 (tecla F). Ela rende juros de 0,4% ao dia e cobra uma parcela mínima de R$ 300,00 a cada 5 dias. Se não pagar, perde a banca.", "next": [], "main": true},
 	"q_share": {"title": "A feira resiste", "desc": "Até o fim do dia 20, feche um dia com 30% ou mais das vendas da feira.", "next": [], "main": true},
 	# Epílogo — liberado depois do Capítulo 1
 	"q_estrutura": {"title": "Banca de respeito", "desc": "Compre 4 melhorias para a banca (tecla B).", "next": [], "epilogue": true},

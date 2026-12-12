@@ -55,11 +55,14 @@ func _setup_input() -> void:
 
 # ---------------------------------------------------------------- campanha
 
+var next_difficulty := "normal"   ## escolhida na tela de nova campanha (GD-07)
+
+
 func new_campaign(seed_value: int = 0) -> bool:
 	if not data_errors.is_empty():
 		EventBus.notify("Os arquivos de dados do jogo estão danificados. Reinstale ou verifique os arquivos do jogo.", "error")
 		return false
-	campaign = CampaignFactory.create(catalog, config, profiles, seed_value)
+	campaign = CampaignFactory.create(catalog, config, profiles, seed_value, next_difficulty)
 	speed_index = 1
 	running = true
 	modal_lock = 0
