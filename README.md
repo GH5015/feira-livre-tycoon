@@ -48,6 +48,12 @@ empréstimo de **R$ 2.000** da Cooperativa de Crédito e, com o joelho cansado, 
 
 ## Liberdades de design (adições ao GDD)
 
+- **Tutorial "Caderno da Cida"** — começa junto com a campanha e guia em 18 passos por todas as
+  mecânicas: andar e interagir, relógio e velocidade, compra na CEASA (carregar × frete), montar a banca
+  e os preços, atender, pregão, pechincha, estoque, concorrência, finanças, xepa, encerrar o dia,
+  ajudante, pedidos pelo orelhão e melhorias. Cada passo conclui sozinho quando você faz a ação, a seta
+  amarela aponta o lugar certo e dá para pular o passo, desligar ou refazer o tutorial (menu de pausa).
+
 - **Pregão** — gritar ofertas aumenta a atração da banca por 30 min (megafone dobra).
 - **Pechincha** — clientes pedem desconto; você tem 9 s para aceitar, recusar ou propor **meio a meio**
   (C). A contraproposta pode fechar a venda por um preço melhor — ou o freguês larga o produto.
@@ -130,7 +136,8 @@ godot --headless --fixed-fps 60 --path . -s res://tests/smoke_test.gd
 godot --headless --path . -s res://tests/balance_sim.gd
 ```
 
-- `run_tests.gd` — 94 verificações de regras econômicas, estoque, contabilidade, IA, save/load, uma semana simulada, o epílogo e as reações da IA.
+- `hover_probe.gd` (com janela) — confere que menu, HUD, painéis e pausa recebem o clique do mouse.
+- `run_tests.gd` — 134 verificações (inclui o roteiro do tutorial) de regras econômicas, estoque, contabilidade, IA, save/load, uma semana simulada, o epílogo e as reações da IA.
 - `smoke_test.gd` — roda a partida real (cena, clientes visíveis, UI) por 5 dias, incluindo Augusto, Vértice e recarga.
 - `balance_sim.gd` — 20 dias com um jogador automático para calibrar dificuldade.
 

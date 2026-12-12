@@ -62,6 +62,7 @@ func _help() -> void:
 		bal.add_child(UIKit.icon(row[0], 3))
 		bal.add_child(UIKit.label(row[1], 16))
 	content.add_child(bal)
+	content.add_child(UIKit.wrap_label("O Caderno da Cida (tutorial) ensina tudo passo a passo; dá para desligar ou refazer no menu de pausa (Esc).", 16, UIKit.INK, 820))
 	content.add_child(UIKit.wrap_label("A seta amarela aponta para o próximo objetivo da missão. Na fila, a barrinha sobre o freguês mostra a paciência: quando acaba, ele vai embora.", 16, UIKit.INK, 820))
 
 

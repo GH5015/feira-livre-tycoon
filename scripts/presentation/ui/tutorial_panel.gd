@@ -1,0 +1,150 @@
+class_name TutorialPanel
+extends PanelContainer
+## "Caderno da Cida": cartão do tutorial no HUD. Mostra o passo atual, os atalhos e o progresso;
+## verifica a conclusão a cada 0,25 s e avança com um "✔" e um som.
+
+var ui: Node = null
+var _check_t := 0.0
+var _celebrate := 0.0
+var _shown_step := -1
+var _icon: TextureRect
+var _head: Label
+var _title: Label
+var _text: Label
+var _keys: Label
+var _bar: ProgressBar
+var _ok_btn: Button
+var _skip_btn: Button
+
+
+func _ready() -> void:
+	add_theme_stylebox_override("panel", UIKit._sbt(Art.ui("panel"), 12, 16, 12, 16, 14))
+	custom_minimum_size.x = 470
+	var v := UIKit.vbox(6)
+	add_child(v)
+	var top := UIKit.hbox(8)
+	v.add_child(top)
+	top.add_child(UIKit.icon("booklet", 2))
+	_head = UIKit.label("", 16, UIKit.WOOD_DARK, true)
+	_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(_head)
+	var off := UIKit.button("Desligar", _turn_off)
+	off.tooltip_text = "Desliga o tutorial (pode religar no menu de pausa)."
+	top.add_child(off)
+	_bar = ProgressBar.new()
+	_bar.show_percentage = false
+	_bar.custom_minimum_size = Vector2(0, 9)
+	_bar.max_value = Tutorial.STEPS.size()
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color("#c9a86a")
+	var fg := StyleBoxFlat.new()
+	fg.bg_color = Color("#4a9a3a")
+	_bar.add_theme_stylebox_override("background", bg)
+	_bar.add_theme_stylebox_override("fill", fg)
+	v.add_child(_bar)
+	var row := UIKit.hbox(10)
+	v.add_child(row)
+	_icon = UIKit.icon("star", 4)
+	_icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(_icon)
+	var tv := UIKit.vbox(4)
+	row.add_child(tv)
+	_title = UIKit.label("", 16, UIKit.BLUE, true)
+	tv.add_child(_title)
+	_text = UIKit.wrap_label("", 16, UIKit.INK, 390)
+	tv.add_child(_text)
+	var foot := UIKit.hbox(8)
+	v.add_child(foot)
+	_keys = UIKit.label("", 16, Color("#7a3a06"), true)
+	_keys.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(_keys)
+	_skip_btn = UIKit.button("Pular passo", _skip)
+	foot.add_child(_skip_btn)
+	_ok_btn = UIKit.icon_button("check", "Entendi", _skip)
+	foot.add_child(_ok_btn)
+	_refresh()
+
+
+func _c() -> Campaign:
+	return Game.campaign
+
+
+func _migrate(c: Campaign) -> void:
+	# Saves antigos (sem tutorial): só liga em campanhas que ainda estão no primeiro dia.
+	if not c.flags.has("tut_step"):
+		if int(c.flags.get("days_closed", 0)) > 0 or c.day() > 1:
+			Tutorial.turn_off(c)
+		c.flags["tut_step"] = 0
+
+
+func _process(delta: float) -> void:
+	var c := _c()
+	if c == null or ui == null or ui.in_menu:
+		visible = false
+		return
+	_migrate(c)
+	if _celebrate > 0.0:
+		_celebrate -= delta
+		if _celebrate <= 0.0:
+			Tutorial.advance(c)
+			_refresh()
+		return
+	_check_t -= delta
+	if _check_t <= 0.0:
+		_check_t = 0.25
+		if Tutorial.active(c) and Tutorial.is_done(c, ui.world):
+			_complete()
+		elif Tutorial.step_index(c) != _shown_step or visible != Tutorial.active(c):
+			_refresh()
+
+
+func _complete() -> void:
+	var c := _c()
+	_title.text = "✔ " + str(Tutorial.current(c)["title"])
+	_title.add_theme_color_override("font_color", UIKit.GREEN)
+	_icon.texture = Art.icon("check")
+	_skip_btn.visible = false
+	_ok_btn.visible = false
+	var sfx := get_node_or_null("/root/Sfx")
+	if sfx:
+		sfx.play("ok")
+	_celebrate = 1.4
+	pivot_offset = size / 2.0
+	var tw := create_tween()
+	tw.tween_property(self, "scale", Vector2(1.04, 1.04), 0.08)
+	tw.tween_property(self, "scale", Vector2.ONE, 0.12)
+
+
+func _refresh() -> void:
+	var c := _c()
+	visible = c != null and Tutorial.active(c)
+	if not visible:
+		return
+	var i := Tutorial.step_index(c)
+	_shown_step = i
+	var st := Tutorial.current(c)
+	_head.text = "Caderno da Cida · passo %d de %d" % [i + 1, Tutorial.STEPS.size()]
+	_bar.value = i
+	_icon.texture = Art.icon(str(st["icon"]))
+	_title.text = str(st["title"])
+	_title.add_theme_color_override("font_color", UIKit.BLUE)
+	_text.text = str(st["text"])
+	_keys.text = str(st.get("keys", ""))
+	var info: bool = st["kind"] == "info"
+	_ok_btn.visible = info
+	_skip_btn.visible = not info
+	reset_size()
+
+
+func _skip() -> void:
+	var c := _c()
+	if c == null or not Tutorial.active(c):
+		return
+	Tutorial.advance(c)
+	_refresh()
+
+
+func _turn_off() -> void:
+	Tutorial.turn_off(_c())
+	EventBus.notify("Tutorial desligado. Dá para religar no menu de pausa (Esc).", "info")
+	_refresh()

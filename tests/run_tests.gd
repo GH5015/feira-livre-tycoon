@@ -16,6 +16,7 @@ func _initialize() -> void:
 		"test_market_share", "test_demand_reacts_to_price", "test_ai_restocks_and_prices",
 		"test_freight_delivery_arrives", "test_day_close_report", "test_save_load_roundtrip",
 		"test_simulated_week", "test_debt_payment_and_quests", "test_epilogue_and_vertice_retreat", "test_ai_invests_and_price_war",
+		"test_tutorial_flow",
 	]
 	for t in tests:
 		_current = t
@@ -350,3 +351,34 @@ func test_ai_invests_and_price_war() -> void:
 		found = found or e["type"] == "COMPETITOR_PRICE_WAR"
 	check(found, "evento de guerra de preços emitido")
 	check(consistent(c), "consistente após investimento da IA")
+
+
+func test_tutorial_flow() -> void:
+	var c := new_campaign()
+	check(Tutorial.active(c) and Tutorial.step_index(c) == 0, "tutorial começa no passo 1 em campanha nova")
+	check(Tutorial.STEPS.size() >= 15, "roteiro cobre as mecânicas principais")
+	var ids := []
+	for st in Tutorial.STEPS:
+		ids.append(st["id"])
+		check(st.has("title") and st.has("text") and st.has("kind"), "passo %s completo" % st["id"])
+	for must in ["cida", "comprar", "montar", "atender", "pregao", "pechincha", "financas", "encerrar", "ajudante", "telefone", "melhorias"]:
+		check(ids.has(must), "tutorial ensina " + must)
+	# passos de ação concluem pelo estado do jogo
+	c.flags["tut_step"] = ids.find("cida")
+	check(not Tutorial.is_done(c, null), "passo da Cida espera a conversa")
+	c.flags["talked_cida"] = true
+	check(Tutorial.is_done(c, null), "conversar com a Cida conclui o passo")
+	Tutorial.advance(c)
+	check(Tutorial.current(c)["id"] == "tempo", "avança para o passo seguinte")
+	c.flags["tut_step"] = ids.find("financas")
+	Tutorial.note_panel(c, "finance")
+	check(Tutorial.is_done(c, null), "abrir o painel F conclui o passo de finanças")
+	check(Tutorial.target(c) == "", "passo de painel não aponta seta")
+	c.flags["tut_step"] = ids.find("pregao")
+	check(Tutorial.target(c) == "stall", "pregão aponta para a banca")
+	Tutorial.turn_off(c)
+	check(not Tutorial.active(c), "tutorial pode ser desligado")
+	Tutorial.restart(c)
+	check(Tutorial.active(c) and Tutorial.step_index(c) == 0, "tutorial pode ser refeito")
+	c.flags["tut_step"] = Tutorial.STEPS.size()
+	check(not Tutorial.active(c), "tutorial termina após o último passo")

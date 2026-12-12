@@ -118,9 +118,13 @@ func time_scale() -> float:
 
 func set_speed(i: int) -> void:
 	speed_index = clampi(i, 0, SPEEDS.size() - 1)
+	if campaign:
+		campaign.flags["tut_speed"] = true
 
 
 func toggle_pause() -> void:
+	if campaign:
+		campaign.flags["tut_speed"] = true
 	if speed_index == 0:
 		speed_index = int(campaign.flags.get("last_speed", 1)) if campaign else 1
 	else:

@@ -28,6 +28,7 @@ var augusto: NPCActor
 var modulate_node: CanvasModulate
 var rng := RandomNumberGenerator.new()
 var customers: Array = []
+var phone_pos := Vector2(1330, 730)
 
 
 func _ready() -> void:
@@ -148,6 +149,16 @@ func quest_target() -> Dictionary:
 	var c := Game.campaign
 	if c == null:
 		return {}
+	match Tutorial.target(c):
+		"cida":
+			if cida.visible:
+				return {"pos": cida.global_position, "label": "Dona Cida"}
+		"tonhao":
+			return {"pos": tonhao.global_position + Vector2(0, 95), "label": "CEASA"}
+		"stall":
+			return {"pos": player_stall().front_pos(), "label": "Sua banca"}
+		"phone":
+			return {"pos": phone_pos, "label": "Orelhão"}
 	if QuestService.is_active(c, "q_heranca") and cida.visible:
 		return {"pos": cida.global_position, "label": "Dona Cida"}
 	if QuestService.is_active(c, "q_ceasa"):

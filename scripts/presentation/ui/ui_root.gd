@@ -26,6 +26,7 @@ var close_day_btn: Button
 var energy_bar: ColorRect
 var prompt_label: Label
 var status_label: Label
+var tutorial_panel: TutorialPanel
 var tracker: VBoxContainer
 var toasts: VBoxContainer
 var panel_layer: Control
@@ -59,6 +60,7 @@ func _ready() -> void:
 	_build_haggle()
 	menu_layer = Control.new()
 	menu_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE   ## vazia durante o jogo: não pode engolir cliques
 	root.add_child(menu_layer)
 	EventBus.notification.connect(_toast)
 	EventBus.open_panel.connect(open_panel)
@@ -180,6 +182,10 @@ func _build_hud() -> void:
 	status_label = UIKit.shadow(UIKit.label("", 16, Color("#fff6e0"), true))
 	status_label.position = Vector2(16, 92)
 	hud.add_child(status_label)
+	tutorial_panel = TutorialPanel.new()
+	tutorial_panel.ui = self
+	tutorial_panel.position = Vector2(16, 128)
+	hud.add_child(tutorial_panel)
 
 	var hints := UIKit.shadow(UIKit.label("E interagir · G pregão · F finanças · I estoque · H funcionários · P fornecedores · M concorrência · B melhorias · J missões · F1 ajuda", 16, Color("#fff6e0")))
 	hints.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -319,6 +325,7 @@ func open_panel(name: String, ctx: Dictionary = {}) -> void:
 	if in_menu or not dialogue_current.is_empty():
 		return
 	close_panel()
+	Tutorial.note_panel(Game.campaign, "upgrades" if (name == "stall" and ctx.get("tab", -1) == 1) else name)
 	var p: GameWindow
 	match name:
 		"supplier":
@@ -550,6 +557,8 @@ func _next_haggle() -> void:
 func _answer_haggle(choice: Variant) -> void:
 	if haggle_current.is_empty():
 		return
+	if Game.campaign:
+		Game.campaign.flags["tut_haggle"] = true
 	if choice is bool:
 		choice = "accept" if choice else "refuse"
 	var a: Node = haggle_current["agent"]
@@ -927,6 +936,13 @@ func _toggle_pause_menu() -> void:
 	v.add_child(UIKit.button("Como jogar (F1)", func() -> void:
 		_close_pause_menu()
 		open_panel("help"), 320))
+	var tut_on := Tutorial.active(Game.campaign)
+	v.add_child(UIKit.button("Desligar tutorial" if tut_on else "Refazer tutorial", func() -> void:
+		if Tutorial.active(Game.campaign):
+			Tutorial.turn_off(Game.campaign)
+		else:
+			Tutorial.restart(Game.campaign)
+		_close_pause_menu(), 320))
 	v.add_child(UIKit.button("Opções", func() -> void:
 		_close_pause_menu()
 		paused_menu = true

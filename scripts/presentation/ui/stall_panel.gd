@@ -17,7 +17,11 @@ func refresh() -> void:
 	var tabs := UIKit.hbox(6)
 	for i in range(2):
 		var names := ["Estoque, exposição e preços", "Melhorias da banca"]
-		var b := UIKit.button(("▶ " if i == tab else "") + names[i], func() -> void: tab = i; refresh())
+		var b := UIKit.button(("▶ " if i == tab else "") + names[i], func() -> void:
+			tab = i
+			if i == 1:
+				Tutorial.note_panel(c(), "upgrades")
+			refresh())
 		tabs.add_child(b)
 	content.add_child(tabs)
 	if tab == 0:
