@@ -17,6 +17,8 @@ var passed := 0
 var failed := 0
 var user_save_hash := ""
 var pos0 := Vector2.ZERO
+var gm0 := 0.0
+var px_per_min_1x := 0.0
 var stub: Node = null
 var agent = null
 var serving_entries := 0
@@ -45,6 +47,11 @@ func check(cond: bool, msg: String) -> void:
 
 func _hash(path: String) -> String:
 	return FileAccess.get_sha256(path) if FileAccess.file_exists(path) else "(ausente)"
+
+
+## Minutos de jogo com a fração acumulada (mede deslocamento em tempo de jogo).
+func _game_minutes() -> float:
+	return float(game.campaign.now) + float(game._acc)
 
 
 func _next() -> void:
@@ -81,11 +88,30 @@ func _process(_delta: float) -> bool:
 				pos0 = main.world.player.global_position
 				_next()
 		2:
-			if frames >= 30:
+			if frames == 1:
+				gm0 = _game_minutes()
+			if frames >= 31:
 				Input.action_release("move_left")
 				var moved: float = main.world.player.global_position.distance_to(pos0)
 				check(moved > 20.0, "TEC-02 com o tempo correndo, o jogador anda (andou %.0f px)" % moved)
+				px_per_min_1x = moved / maxf(_game_minutes() - gm0, 0.001)
+				game.set_speed(3)   # 4x
+				pos0 = main.world.player.global_position
+				Input.action_press("move_right")
+				step = 101
+				_next()
+		102:
+			if frames == 1:
+				gm0 = _game_minutes()
+			if frames >= 31:
+				Input.action_release("move_right")
+				var moved: float = main.world.player.global_position.distance_to(pos0)
+				var px4 := moved / maxf(_game_minutes() - gm0, 0.001)
+				var diff := absf(px4 - px_per_min_1x) / px_per_min_1x
+				check(diff < 0.10, "TEC-02 andar custa o mesmo tempo de jogo em 1x e 4x (%.0f × %.0f px por minuto, diferença %.0f%%)" % [px_per_min_1x, px4, diff * 100.0])
+				game.set_speed(1)
 				_setup_inventory_panel()
+				step = 2
 				_next()
 		3:
 			if frames == 10:
@@ -216,9 +242,14 @@ func _setup_budget_case() -> void:
 		"budget": 1500, "spent": 0, "list": ["queijo"], "done": [], "qty_mult": 1.0, "haggle_chance": 0.0,
 		"xepa_hunter": false, "noise": 0.0}
 	agent = load("res://scripts/presentation/world/customer_agent.gd").new()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	agent.setup(main.world, shopper, profile, Vector2(1900, 1000), Vector2(3260, 1000), rng)
+	var mind := CustomerMind.new()
+	mind.shopper = shopper
+	mind.profile = profile
+	mind.seed_value = 7
+	mind.rng.seed = 7
+	mind.exit_left = false
+	agent.setup(main.world, mind)
+	agent.position = Vector2(1900, 1000)
 	main.world.entities.add_child(agent)
 	main.world.customers.append(agent)
 	agent.choose_next()
@@ -226,6 +257,27 @@ func _setup_budget_case() -> void:
 
 
 func _game_over_case() -> void:
+	# SAV-02: autosave rotativo, espaços e confirmações
+	for i in range(4):
+		check(game.autosave(), "autosave %d gravado" % (i + 1)) if i == 0 else game.autosave()
+	check(SaveRepository.exists(game.auto_slot(3)) and not SaveRepository.exists(game.auto_slot(4)), "SAV-02 autosave guarda só os 3 últimos")
+	check(game.latest_slot() == game.auto_slot(1), "SAV-02 o mais recente é o automático 1")
+	check(game.save_campaign(true, game.manual_slot(2)) and game.latest_slot() == game.manual_slot(2), "SAV-02 salvar no espaço 2 e ele vira o mais recente")
+	check(game.load_campaign(game.auto_slot(2)), "SAV-02 carregar um espaço escolhido (automático 2)")
+	for suffix in ["", ".bak"]:
+		var f := FileAccess.open(SaveRepository.slot_path(game.manual_slot(2)) + suffix, FileAccess.WRITE)
+		f.store_string("{\"format\": \"feira_livre_tycoon_save\", \"version\": 3, \"campaign\": {\"now\": \"x\"}}")
+		f.close()
+	var day_before: int = game.campaign.day()
+	check(game.load_campaign() and game.campaign.day() == day_before, "SAV-03 Continuar pula o espaço danificado e carrega o próximo")
+	check(game.is_manual_slot(game.manual_slot(1)) and not game.is_manual_slot(game.auto_slot(1)), "SAV-02 automáticos não aceitam gravação manual")
+	ui.ask_quit()
+	check(ui.confirm_layer != null and is_instance_valid(ui.confirm_layer) and game.time_scale() == 0.0, "SAV-02 fechar a janela pergunta antes e pausa o tempo")
+	ui._close_confirm()
+	ui._ask_load_latest()
+	check(ui.confirm_layer != null and is_instance_valid(ui.confirm_layer), "SAV-02 F9 pede confirmação antes de carregar")
+	ui._close_confirm()
+	check(game.time_scale() > 0.0, "SAV-02 cancelar a pergunta devolve o tempo")
 	check(game.save_campaign(true), "salvamento normal funciona antes do fim de jogo")
 	slot_hash = _hash(SaveRepository.slot_path(SLOT))
 	game.resolve_story("augusto_offer", "aceitou")
@@ -252,11 +304,11 @@ func _find_button(n: Node, text: String) -> Button:
 	return null
 
 
+## Apaga todos os arquivos deste teste (rápido, espaços, automáticos, backups e resumos).
 func _remove_slot() -> void:
-	for suffix in ["", ".bak", ".tmp"]:
-		var p: String = SaveRepository.slot_path(SLOT) + str(suffix)
-		if FileAccess.file_exists(p):
-			DirAccess.remove_absolute(p)
+	for f in DirAccess.get_files_at(SaveRepository.SAVE_DIR):
+		if str(f).begins_with(SLOT):
+			DirAccess.remove_absolute("%s/%s" % [SaveRepository.SAVE_DIR, f])
 
 
 func _finish() -> void:

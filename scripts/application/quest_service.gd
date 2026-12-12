@@ -9,8 +9,8 @@ const QUESTS := {
 	"q_freguesia": {"title": "Primeira freguesia", "desc": "Fature R$ 80,00 em vendas. Fique perto da banca para atender — e use o pregão (G)!", "next": ["q_fechar"]},
 	"q_fechar": {"title": "Fim de expediente", "desc": "Depois das 13h a feira fecha. Encerre o dia (botão no topo) e confira o relatório.", "next": ["q_ajudante", "q_divida", "q_share"]},
 	"q_ajudante": {"title": "Dando conta do recado", "desc": "Contrate um ajudante (tecla H) para atender quando você estiver na CEASA.", "next": []},
-	"q_divida": {"title": "A dívida da enchente", "desc": "Quite os R$ 2.000,00 com a Cooperativa de Crédito até o fim do dia 20 (tecla F).", "next": [], "main": true},
-	"q_share": {"title": "A feira resiste", "desc": "Feche um dia com 30% ou mais das vendas da feira.", "next": [], "main": true},
+	"q_divida": {"title": "A dívida da enchente", "desc": "Quite os R$ 2.000,00 com a Cooperativa de Crédito até o fim do dia 20 (tecla F). Se não pagar, perde a banca.", "next": [], "main": true},
+	"q_share": {"title": "A feira resiste", "desc": "Até o fim do dia 20, feche um dia com 30% ou mais das vendas da feira.", "next": [], "main": true},
 	# Epílogo — liberado depois do Capítulo 1
 	"q_estrutura": {"title": "Banca de respeito", "desc": "Compre 4 melhorias para a banca (tecla B).", "next": [], "epilogue": true},
 	"q_patrimonio": {"title": "Pé-de-meia", "desc": "Chegue a R$ 3.000,00 de patrimônio líquido (caixa + estoque + equipamentos − dívidas).", "next": [], "epilogue": true},
@@ -54,7 +54,7 @@ static func _condition(c: Campaign, id: String) -> bool:
 		"q_divida":
 			return b.ledger.balance("emprestimos") <= 0
 		"q_share":
-			return float(c.flags.get("best_share", 0.0)) >= float(c.cfg("victory_market_share", 0.3))
+			return float(c.flags.get("goal_share", 0.0)) >= float(c.cfg("victory_market_share", 0.3))
 		"q_estrutura":
 			return b.upgrades.size() >= 4
 		"q_patrimonio":
@@ -63,6 +63,46 @@ static func _condition(c: Campaign, id: String) -> bool:
 			var v := c.get_business("vertice")
 			return bool(c.flags.get("vertice_defeated", false)) or (v != null and not v.active)
 	return false
+
+
+## Regras do Capítulo 1 no fechamento do dia do prazo (GD-04):
+## - dívida paga e 30% atingidos antes: vitória completa (já resolvida por `check`);
+## - dívida não paga: derrota, com ou sem os 30%;
+## - dívida paga sem os 30%: vitória apertada — a banca fica, a meta é registrada como perdida
+##   e o epílogo abre normalmente.
+static func resolve_deadline(c: Campaign, day: int) -> void:
+	if day < int(c.cfg("debt_due_day", 20)) or not c.game_over.is_empty() or bool(c.flags.get("chapter1_complete", false)):
+		return
+	if c.player_business().ledger.balance("emprestimos") > 0:
+		c.game_over = {"victory": false, "reason": "O prazo da Cooperativa venceu. A dívida foi vendida ao Grupo Vértice, que tomou o ponto da Banca da Cida."}
+		c.emit("GAME_OVER", c.game_over)
+		return
+	var active: Array = c.quests.get("active", [])
+	var failed: Array = c.quests.get("failed", [])
+	if active.has("q_share"):
+		active.erase("q_share")
+		failed.append("q_share")
+	c.quests["active"] = active
+	c.quests["failed"] = failed
+	_complete_chapter(c, "apertada")
+	c.emit("STORY", {"id": "victory_partial"})
+
+
+static func _complete_chapter(c: Campaign, result: String) -> void:
+	c.flags["chapter1_complete"] = true
+	c.flags["chapter1_result"] = result
+	c.flags["chapter1_day"] = c.day()
+	var active: Array = c.quests.get("active", [])
+	var done: Array = c.quests.get("done", [])
+	for id in EPILOGUE:
+		if not done.has(id) and not active.has(id):
+			active.append(id)
+	c.quests["active"] = active
+
+
+## Dias que faltam até o prazo do capítulo (0 = hoje é o último dia).
+static func days_left(c: Campaign) -> int:
+	return int(c.cfg("debt_due_day", 20)) - c.day()
 
 
 ## Verifica e avança missões. Retorna lista de missões concluídas agora.
@@ -86,12 +126,8 @@ static func check(c: Campaign) -> Array:
 	c.quests["done"] = done
 	for id in completed:
 		c.emit("QUEST_UPDATED", {"quest_id": id, "title": QUESTS[id]["title"]})
-	if is_done(c, "q_divida") and is_done(c, "q_share") and not bool(c.flags.get("chapter1_complete", false)):
-		c.flags["chapter1_complete"] = true
-		c.flags["chapter1_day"] = c.day()
-		for id in EPILOGUE:
-			if not done.has(id) and not active.has(id):
-				active.append(id)
+	if is_done(c, "q_divida") and is_done(c, "q_share") and not bool(c.flags.get("chapter1_complete", false)) and c.game_over.is_empty():
+		_complete_chapter(c, "completa")
 		c.emit("STORY", {"id": "victory"})
 		return completed + check(c)
 	if bool(c.flags.get("chapter1_complete", false)) and not bool(c.flags.get("epilogue_complete", false)):

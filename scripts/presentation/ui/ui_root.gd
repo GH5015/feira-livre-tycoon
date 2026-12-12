@@ -3,6 +3,7 @@ extends CanvasLayer
 
 signal request_new_game()
 signal request_continue()
+signal request_load(slot: String)
 signal request_main_menu()
 
 const SupplierPanel := preload("res://scripts/presentation/ui/supplier_panel.gd")
@@ -44,6 +45,8 @@ var menu_layer: Control
 var in_menu := true
 var paused_menu := false
 var ended := false                     ## tela de fim de campanha aberta: bloqueia atalhos e movimento
+var confirm_layer: Control = null      ## pergunta de confirmação aberta (por cima de tudo)
+var _confirm_locked := false
 
 
 func _ready() -> void:
@@ -659,6 +662,16 @@ func _story(id: String) -> void:
 				],
 				"on_choice": func(_ch: String) -> void: _show_summary("Capítulo 1 concluído — A feira resiste", "A dívida da enchente está paga e a Banca da Cida voltou a ser a alma da Vila Esperança."),
 			})
+		"victory_partial":
+			show_dialogue({
+				"speaker": "Dona Cida",
+				"pages": [
+					"Meu bem, a Cooperativa confirmou: dívida quitada! A banca é nossa, ninguém tira mais.",
+					"Mas não vou mentir: o movimento ainda é do Vértice. A freguesia anda dividida, e o Augusto acha que é questão de tempo.",
+					"CAPÍTULO 1 CONCLUÍDO — VITÓRIA APERTADA. A banca está salva; agora é reconquistar a feira. Veja os novos objetivos (J).",
+				],
+				"on_choice": func(_ch: String) -> void: _show_summary("Capítulo 1 concluído — Vitória apertada", "A dívida está paga e a banca continua da família, mas a Banca da Cida ainda não voltou a ser a alma da feira."),
+			})
 		"vertice_leaves":
 			show_dialogue({
 				"speaker": "Seu Jorge",
@@ -772,6 +785,13 @@ func _game_over(data: Dictionary, from_save: bool = false) -> void:
 		var lb := UIKit.button("Carregar último salvamento", func() -> void: request_continue.emit())
 		lb.disabled = not Game.has_save()
 		h.add_child(lb)
+	var pick := UIKit.button("Escolher salvamento...", func() -> void:
+		_show_slots(false, func() -> void:
+			ended = false
+			Game.modal_lock = maxi(0, Game.modal_lock - 1)
+			_game_over(data, from_save)))
+	pick.disabled = not Game.has_save()
+	h.add_child(pick)
 	h.add_child(UIKit.button("Menu principal", func() -> void: request_main_menu.emit()))
 	v.add_child(h)
 	menu_layer.add_child(p)
@@ -780,6 +800,7 @@ func _game_over(data: Dictionary, from_save: bool = false) -> void:
 # ================================================================== menus
 
 func show_main_menu() -> void:
+	_close_confirm()
 	in_menu = true
 	ended = false
 	hud.visible = false
@@ -917,17 +938,20 @@ func show_main_menu() -> void:
 • ".join(shown) + ("
 (+%d problemas no log)" % more if more > 0 else ""), 14, UIKit.INK, 640))
 		bb.add_child(warn)
-	var nb := UIKit.icon_button("stall", "Nova campanha", func() -> void: request_new_game.emit(), 400)
+	var nb := UIKit.icon_button("stall", "Nova campanha", _ask_new_campaign, 400)
 	nb.disabled = not data_ok
 	bb.add_child(nb)
 	var cb := UIKit.icon_button("play", "Continuar", func() -> void: request_continue.emit(), 400)
 	cb.disabled = not data_ok or not Game.has_save()
 	bb.add_child(cb)
+	var lb := UIKit.icon_button("crate", "Carregar...", func() -> void: _show_slots(false, show_main_menu), 400)
+	lb.disabled = not data_ok or not Game.has_save()
+	bb.add_child(lb)
 	var ob := UIKit.icon_button("menu", "Opções", func() -> void: _show_options(show_main_menu), 400)
 	bb.add_child(ob)
 	var qb := UIKit.icon_button("cross", "Sair", func() -> void: get_tree().quit(), 400)
 	bb.add_child(qb)
-	for b in [nb, cb, ob, qb]:
+	for b in [nb, cb, lb, ob, qb]:
 		(b as Button).add_theme_font_size_override("font_size", Art.fs(24))
 		(b as Button).custom_minimum_size.y = 54
 	var cc := CenterContainer.new()
@@ -939,6 +963,7 @@ func show_main_menu() -> void:
 
 
 func enter_game(w: Node) -> void:
+	_close_confirm()
 	world = w
 	in_menu = false
 	paused_menu = false
@@ -972,9 +997,15 @@ func _toggle_pause_menu() -> void:
 	v.add_child(UIKit.label("Jogo pausado", 30, UIKit.WOOD_DARK, true))
 	v.add_child(UIKit.button("Continuar", _close_pause_menu, 320))
 	v.add_child(UIKit.button("Salvar (F5)", func() -> void: Game.save_campaign(), 320))
-	v.add_child(UIKit.button("Carregar último salvamento (F9)", func() -> void:
+	v.add_child(UIKit.button("Salvar / carregar...", func() -> void:
 		_close_pause_menu()
-		request_continue.emit(), 320))
+		paused_menu = true
+		Game.modal_lock += 1
+		_show_slots(true, func() -> void:
+			paused_menu = false
+			Game.modal_lock = maxi(0, Game.modal_lock - 1)
+			_toggle_pause_menu()), 320))
+	v.add_child(UIKit.button("Carregar último salvamento (F9)", _ask_load_latest, 320))
 	v.add_child(UIKit.button("Como jogar (F1)", func() -> void:
 		_close_pause_menu()
 		open_panel("help"), 320))
@@ -1062,10 +1093,158 @@ func _close_pause_menu() -> void:
 	UIKit.clear(menu_layer)
 
 
+# ================================================================== salvamentos e confirmações
+
+## Pergunta modal por cima de tudo. `options`: [[texto, Callable], ...]; sempre há "Cancelar".
+## Durante a partida o tempo fica parado enquanto ela estiver aberta.
+func _confirm(title: String, text: String, options: Array) -> void:
+	_close_confirm()
+	_confirm_locked = not in_menu
+	if _confirm_locked:
+		Game.modal_lock += 1
+	var layer := Control.new()
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0, 0, 0, 0.5)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(center)
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(640, 0)
+	center.add_child(p)
+	var v := UIKit.vbox(12)
+	p.add_child(v)
+	v.add_child(UIKit.label(title, 26, UIKit.WOOD_DARK, true))
+	v.add_child(UIKit.wrap_label(text, 17, UIKit.INK, 600))
+	var h := UIKit.hbox(10)
+	for o in options:
+		var cb: Callable = o[1]
+		h.add_child(UIKit.button(str(o[0]), func() -> void:
+			_close_confirm()
+			cb.call()))
+	h.add_child(UIKit.button("Cancelar (Esc)", _close_confirm))
+	v.add_child(h)
+	root.add_child(layer)
+	confirm_layer = layer
+
+
+func _close_confirm() -> void:
+	if confirm_layer and is_instance_valid(confirm_layer):
+		confirm_layer.queue_free()
+		if _confirm_locked:
+			Game.modal_lock = maxi(0, Game.modal_lock - 1)
+	confirm_layer = null
+	_confirm_locked = false
+
+
+func _ask_new_campaign() -> void:
+	if not Game.has_save():
+		request_new_game.emit()
+		return
+	_confirm("Nova campanha", "Começar do zero? Os espaços 1 a 3 continuam guardados. O salvamento rápido e os automáticos passam a ser da nova campanha — para guardar a atual, salve-a num espaço antes.",
+		[["Começar nova campanha", func() -> void: request_new_game.emit()]])
+
+
+func _ask_load_latest() -> void:
+	var slot := Game.latest_slot()
+	if slot == "":
+		EventBus.notify("Nenhum salvamento encontrado.", "error")
+		return
+	_confirm("Carregar salvamento", "Carregar \"%s\"? Tudo o que aconteceu depois dele será perdido." % Game.slot_label(slot),
+		[["Carregar", func() -> void:
+			_close_pause_menu()
+			request_load.emit(slot)]])
+
+
+## Fechar a janela no meio da partida pergunta antes (chamado pela cena principal).
+func ask_quit() -> void:
+	if in_menu or ended or Game.campaign == null:
+		get_tree().quit()
+		return
+	_confirm("Sair do jogo", "Quer salvar antes de sair? O salvamento vai para o salvamento rápido (F5).",
+		[["Salvar e sair", func() -> void:
+			Game.save_campaign(true)
+			get_tree().quit()],
+		["Sair sem salvar", func() -> void: get_tree().quit()]])
+
+
+## Tela de espaços de salvamento. `allow_save`: durante a partida, permite gravar nos espaços manuais.
+func _show_slots(allow_save: bool, on_back: Callable) -> void:
+	UIKit.clear(menu_layer)
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color("#2b1d14") if in_menu else Color(0, 0, 0, 0.5)
+	menu_layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_layer.add_child(center)
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(980, 0)
+	center.add_child(p)
+	var v := UIKit.vbox(12)
+	p.add_child(v)
+	v.add_child(UIKit.label("Salvar e carregar" if allow_save else "Carregar campanha", 30, UIKit.WOOD_DARK, true))
+	var g := UIKit.grid(3, 18, 8)
+	for s in Game.all_slots():
+		var slot: String = s
+		var m := SaveRepository.read_meta(slot)
+		g.add_child(UIKit.label(Game.slot_label(slot), 17, UIKit.INK, true))
+		g.add_child(UIKit.label(_meta_text(m), 15, UIKit.MUTED if m.is_empty() else UIKit.INK))
+		var bh := UIKit.hbox(6)
+		if allow_save and Game.is_manual_slot(slot):
+			bh.add_child(UIKit.button("Salvar aqui", func() -> void:
+				var do_save := func() -> void:
+					Game.save_campaign(false, slot)
+					_show_slots(allow_save, on_back)
+				if m.is_empty():
+					do_save.call()
+				else:
+					_confirm("Substituir salvamento", "Gravar por cima de \"%s\" (%s)?" % [Game.slot_label(slot), _meta_text(m)], [["Substituir", do_save]])))
+		var lb := UIKit.button("Carregar", func() -> void:
+			if in_menu:
+				request_load.emit(slot)
+			else:
+				_confirm("Carregar salvamento", "Carregar \"%s\"? O progresso não salvo será perdido." % Game.slot_label(slot), [["Carregar", func() -> void: request_load.emit(slot)]]))
+		lb.disabled = m.is_empty()
+		bh.add_child(lb)
+		g.add_child(bh)
+	v.add_child(g)
+	v.add_child(UIKit.label("O jogo salva sozinho no fim de cada dia e guarda os %d últimos dias." % Game.AUTOSAVES, 14, UIKit.MUTED))
+	v.add_child(UIKit.button("Voltar", func() -> void:
+		UIKit.clear(menu_layer)
+		on_back.call(), 240))
+
+
+func _meta_text(m: Dictionary) -> String:
+	if m.is_empty():
+		return "— vazio —"
+	var parts: Array[String] = ["Dia %d" % int(m.get("day", 0))]
+	if str(m.get("date", "")) != "":
+		parts.append("%s %s" % [m["date"], m.get("time", "")])
+	if m.has("cash") and not bool(m.get("legacy", false)):
+		parts.append("caixa %s" % Money.fmt(int(m["cash"])))
+	var saved := str(m.get("saved_at", "")).replace("T", " ")
+	if saved != "":
+		parts.append("salvo em %s" % saved.substr(0, 16))
+	if bool(m.get("ended", false)):
+		parts.append("campanha encerrada")
+	return " · ".join(parts)
+
+
 # ================================================================== teclado
 
 func _unhandled_input(event: InputEvent) -> void:
+	if confirm_layer and is_instance_valid(confirm_layer) and event is InputEventKey and event.pressed and event.is_action("cancel"):
+		_close_confirm()
+		get_viewport().set_input_as_handled()
+		return
 	if in_menu or ended or not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	if confirm_layer and is_instance_valid(confirm_layer):
 		return
 	if not haggle_current.is_empty():
 		if event.is_action("haggle_yes"):
@@ -1107,7 +1286,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action("quick_save"):
 		Game.save_campaign()
 	elif event.is_action("quick_load"):
-		request_continue.emit()
+		_ask_load_latest()
 	elif event.is_action("panel_finance"):
 		_toggle("finance")
 	elif event.is_action("panel_inventory"):

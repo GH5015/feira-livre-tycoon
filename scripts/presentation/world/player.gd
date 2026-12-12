@@ -1,12 +1,13 @@
 class_name PlayerCharacter
 extends CharacterBody2D
-## Personagem controlável (TDD §8.1). Move-se em tempo real enquanto a simulação corre;
-## com o jogo pausado (velocidade II ou diálogo) fica parado, senão a pausa viraria atalho
-## para ir à CEASA sem gastar tempo de feira.
+## Personagem controlável (TDD §8.1). O deslocamento é medido em minutos de jogo: a velocidade
+## acompanha a da simulação (como a dos clientes), então ir à CEASA custa o mesmo tempo de feira
+## em 1x ou 8x. Com o jogo pausado (II ou diálogo) fica parado, senão a pausa viraria atalho.
 
 signal interactable_changed(target: Node)
 
-const SPEED := 240.0
+const SPEED := 240.0          ## px por segundo real na velocidade 1x
+const CAMERA_SMOOTHING := 8.0
 
 var facing := Vector2.DOWN
 var walk_phase := 0.0
@@ -41,14 +42,18 @@ func _physics_process(delta: float) -> void:
 		if dir != Vector2.ZERO and Game.time_scale() <= 0.0:
 			_hint_paused()
 			dir = Vector2.ZERO
-	var speed := SPEED
+	var scale_t := maxf(Game.time_scale(), 0.0)
+	var speed := SPEED * scale_t
 	if Game.campaign and float(Game.campaign.player.get("energy", 100.0)) < 15.0:
 		speed *= 0.7
 	velocity = dir * speed
-	move_and_slide()
+	move_and_slide()   # movimento varrido: a 8x (~32 px por quadro) não atravessa paredes
+	var cam := get_viewport().get_camera_2d()
+	if cam and cam.get_parent() == self:
+		cam.position_smoothing_speed = CAMERA_SMOOTHING * maxf(scale_t, 1.0)
 	if dir.length() > 0.05:
 		facing = dir.normalized()
-		walk_phase += delta * 12.0
+		walk_phase += delta * 12.0 * clampf(scale_t, 1.0, 3.0)
 	else:
 		walk_phase = 0.0
 	if Game.campaign:

@@ -4,8 +4,10 @@ extends Node
 
 const SPEEDS := [0.0, 1.0, 2.0, 4.0, 8.0]
 const SPEED_LABELS := ["II", "1x", "2x", "4x", "8x"]
-const REAL_SECONDS_PER_MINUTE := 0.6   ## a 1x, 1 minuto do jogo = 0,6 s reais
-const DEFAULT_SAVE_SLOT := "campanha"
+const REAL_SECONDS_PER_MINUTE := Clock.REAL_SECONDS_PER_MINUTE
+const DEFAULT_SAVE_SLOT := "campanha"    ## salvamento rápido; os demais espaços derivam deste nome
+const AUTOSAVES := 3
+const MANUAL_SLOTS := 3
 
 var catalog: ProductCatalog
 var config: Dictionary
@@ -65,14 +67,33 @@ func new_campaign(seed_value: int = 0) -> bool:
 	return true
 
 
-func load_campaign() -> bool:
+## Carrega um espaço; sem `slot`, o salvamento mais recente de todos.
+func load_campaign(slot: String = "") -> bool:
 	if not data_errors.is_empty():
 		EventBus.notify("Os arquivos de dados do jogo estão danificados. Reinstale ou verifique os arquivos do jogo.", "error")
 		return false
-	var r := SaveRepository.load_campaign(save_slot, catalog, config, profiles)
-	if not r["ok"]:
-		EventBus.notify(r["reason"], "error")
+	# "Continuar": do mais recente para o mais antigo, pulando espaços danificados.
+	var candidates: Array[String] = []
+	if slot != "":
+		candidates.append(slot)
+	else:
+		candidates = slots_by_recency()
+	if candidates.is_empty():
+		EventBus.notify("Nenhum salvamento encontrado.", "error")
 		return false
+	var r := {}
+	var skipped: Array[String] = []
+	for s in candidates:
+		r = SaveRepository.load_campaign(s, catalog, config, profiles)
+		if r["ok"]:
+			slot = s
+			break
+		skipped.append(slot_label(s))
+	if not r["ok"]:
+		EventBus.notify(r["reason"] if candidates.size() == 1 else "Nenhum salvamento pôde ser carregado: todos estão danificados.", "error")
+		return false
+	if not skipped.is_empty():
+		EventBus.notify("Salvamento danificado ignorado (%s). Carregado: %s." % [", ".join(skipped), slot_label(slot)], "warn")
 	campaign = r["campaign"]
 	speed_index = 1
 	# Uma campanha encerrada (salva por versões antigas) abre parada: a interface mostra o desfecho.
@@ -84,7 +105,8 @@ func load_campaign() -> bool:
 	return true
 
 
-func save_campaign(silent: bool = false) -> bool:
+## Grava num espaço; sem `slot`, no salvamento rápido (F5).
+func save_campaign(silent: bool = false, slot: String = "") -> bool:
 	if campaign == null:
 		return false
 	if not campaign.game_over.is_empty():
@@ -92,14 +114,79 @@ func save_campaign(silent: bool = false) -> bool:
 		if not silent:
 			EventBus.notify("Esta campanha terminou e não pode mais ser salva.", "error")
 		return false
-	var r := SaveRepository.save(campaign, save_slot)
+	var r := SaveRepository.save(campaign, slot if slot != "" else save_slot)
 	if not silent:
-		EventBus.notify("Jogo salvo." if r["ok"] else str(r["reason"]), "ok" if r["ok"] else "error")
+		EventBus.notify(("Jogo salvo: %s." % slot_label(slot if slot != "" else save_slot)) if r["ok"] else str(r["reason"]), "ok" if r["ok"] else "error")
 	return r["ok"]
 
 
+## Salvamento automático do fim do dia: guarda os últimos AUTOSAVES dias (auto1 = mais recente).
+func autosave() -> bool:
+	if campaign == null or not campaign.game_over.is_empty():
+		return false
+	SaveRepository.delete_slot(auto_slot(AUTOSAVES))
+	for i in range(AUTOSAVES - 1, 0, -1):
+		if SaveRepository.exists(auto_slot(i)):
+			SaveRepository.move_slot(auto_slot(i), auto_slot(i + 1))
+	return SaveRepository.save(campaign, auto_slot(1))["ok"]
+
+
+func auto_slot(i: int) -> String:
+	return "%s_auto%d" % [save_slot, i]
+
+
+func manual_slot(i: int) -> String:
+	return "%s_manual%d" % [save_slot, i]
+
+
+## Todos os espaços, na ordem da tela de salvamentos.
+func all_slots() -> Array[String]:
+	var out: Array[String] = [save_slot]
+	for i in range(1, MANUAL_SLOTS + 1):
+		out.append(manual_slot(i))
+	for i in range(1, AUTOSAVES + 1):
+		out.append(auto_slot(i))
+	return out
+
+
+func slot_label(slot: String) -> String:
+	if slot == save_slot:
+		return "Salvamento rápido (F5)"
+	for i in range(1, MANUAL_SLOTS + 1):
+		if slot == manual_slot(i):
+			return "Espaço %d" % i
+	for i in range(1, AUTOSAVES + 1):
+		if slot == auto_slot(i):
+			return "Automático — fim do dia" + (" (mais recente)" if i == 1 else (" (1 dia antes)" if i == 2 else " (%d dias antes)" % (i - 1)))
+	return slot
+
+
+func is_manual_slot(slot: String) -> bool:
+	return slot == save_slot or slot.begins_with(save_slot + "_manual")
+
+
+## Espaço com o salvamento mais recente ("" se não houver nenhum).
+func latest_slot() -> String:
+	var all := slots_by_recency()
+	return all[0] if not all.is_empty() else ""
+
+
+## Espaços ocupados, do salvamento mais recente para o mais antigo.
+func slots_by_recency() -> Array[String]:
+	var found: Array = []
+	for s in all_slots():
+		var m := SaveRepository.read_meta(s)
+		if not m.is_empty():
+			found.append([float(m.get("unix", 0)) if (m.get("unix", 0) is int or m.get("unix", 0) is float) else 0.0, s])
+	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	var out: Array[String] = []
+	for f in found:
+		out.append(str(f[1]))
+	return out
+
+
 func has_save() -> bool:
-	return SaveRepository.exists(save_slot)
+	return latest_slot() != ""
 
 
 # ---------------------------------------------------------------- relógio
@@ -204,8 +291,7 @@ func close_day() -> Dictionary:
 		return {}
 	var report := DayService.close_day(campaign)
 	flush()
-	if campaign.game_over.is_empty():
-		save_campaign(true)
+	autosave()
 	return report
 
 

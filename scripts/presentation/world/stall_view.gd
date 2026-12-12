@@ -5,15 +5,14 @@ extends Node2D
 
 const W := 230.0
 const D := 126.0
-const MAX_QUEUE := 6
+const MAX_QUEUE := StallQueue.MAX_QUEUE
 
 var business_id := ""
 var deco_kind := ""            ## barracas decorativas: pastel, caldo, flores, utilidades, vago
 var deco_name := ""
 var facing_down := true        ## fileira de cima: freguês fica embaixo
 var world: Node = null
-var queue: Array = []          ## CustomerAgent
-var serving: Array = []        ## [{agent, remaining, by}]
+var q := StallQueue.new()      ## fila e atendimento (regras no domínio)
 var owner_npc: NPCActor = null
 var helper_npcs: Array = []
 var interact: InteractPoint
@@ -63,127 +62,60 @@ func player_attending() -> bool:
 	if world == null or world.player == null:
 		return false
 	var b := business()
-	return b != null and b.is_player() and world.player.global_position.distance_to(global_position) < 175.0
+	return b != null and b.is_player() and world.player.global_position.distance_to(global_position) < FeiraLayout.PLAYER_ATTEND_RADIUS
 
 
 func present_employees() -> Array[Employee]:
-	var out: Array[Employee] = []
-	var b := business()
-	if b == null or Game.campaign == null:
-		return out
-	for e in Game.campaign.hired_by(b.id):
-		if e.present_today:
-			out.append(e)
-	return out
+	return StallQueue.present_employees(Game.campaign, business())
 
 
 func attendants() -> int:
-	var b := business()
-	if b == null or not b.active or not b.is_open or not Game.campaign.is_feira_open():
+	if Game.campaign == null:
 		return 0
-	if b.is_player():
-		return (1 if player_attending() else 0) + present_employees().size()
-	return 2 if b.has_upgrade("balanca") else 1
+	return StallQueue.attendants(Game.campaign, business(), player_attending())
 
 
-## Minutos de atendimento. Para "employee", usa a velocidade de quem atende (`emp`);
-## sem `emp`, a do ajudante presente mais rápido.
+## Minutos de atendimento (regra no domínio: StallQueue.service_minutes).
 func service_minutes(by: String, emp: Employee = null) -> float:
-	var b := business()
-	var m := float(Game.config.get("service_minutes", 2.5))
-	if b and b.has_upgrade("balanca"):
-		m *= 0.65
-	if by == "employee":
-		if emp == null:
-			emp = _free_employee([])
-		if emp:
-			m *= emp.service_factor()
-	return m
-
-
-## Ajudante presente mais rápido que não está atendendo ninguém (ou o mais rápido de todos).
-func _free_employee(busy_ids: Array) -> Employee:
-	var best: Employee = null
-	var best_any: Employee = null
-	for e in present_employees():
-		if best_any == null or e.service_factor() < best_any.service_factor():
-			best_any = e
-		if busy_ids.has(e.id):
-			continue
-		if best == null or e.service_factor() < best.service_factor():
-			best = e
-	return best if best else best_any
+	return StallQueue.service_minutes(Game.campaign, business(), by, emp)
 
 
 func can_enqueue() -> bool:
-	return queue.size() < MAX_QUEUE
+	return q.can_enqueue()
 
 
 func enqueue(agent: Node) -> void:
-	queue.append(agent)
+	q.enqueue(agent)
 	_update_queue_targets()
 
 
 func remove_agent(agent: Node) -> void:
-	queue.erase(agent)
-	for s in serving.duplicate():
-		if s["agent"] == agent:
-			serving.erase(s)
+	q.remove(agent)
 	_update_queue_targets()
 
 
 func queue_length() -> int:
-	return queue.size() + serving.size()
+	return q.length()
 
 
 ## Avança o atendimento a cada minuto simulado.
 func on_tick() -> void:
-	for s in serving.duplicate():
-		var a: Node = s["agent"]
-		if not is_instance_valid(a):
-			serving.erase(s)
-			continue
-		if a.state == CustomerAgent.S.HAGGLE:
-			continue
-		s["remaining"] = float(s["remaining"]) - 1.0
-		if float(s["remaining"]) <= 0.0:
-			serving.erase(s)
-			a.on_served(self, s["by"])
-	var cap := attendants()
-	while serving.size() < cap and not queue.is_empty():
-		var a: Node = queue.pop_front()
-		if not is_instance_valid(a):
-			continue
-		var by := "owner"
-		var b := business()
-		if b.is_player():
-			var player_busy := false
-			for s in serving:
-				if s["by"] == "player":
-					player_busy = true
-			by = "player" if (player_attending() and not player_busy) else "employee"
-		var emp: Employee = null
-		if by == "employee":
-			var busy: Array = []
-			for s in serving:
-				busy.append(str(s.get("emp", "")))
-			emp = _free_employee(busy)
-		serving.append({"agent": a, "remaining": service_minutes(by, emp), "by": by, "emp": emp.id if emp else ""})
-		a.on_service_started(self)
-		if by == "player" and Game.campaign:
-			Game.campaign.player["energy"] = maxf(0.0, float(Game.campaign.player["energy"]) - 0.4)
+	if Game.campaign == null or business_id == "":
+		return
+	q.business_id = business_id
+	q.tick(Game.campaign, player_attending())
 	_update_queue_targets()
 
 
 func _update_queue_targets() -> void:
-	for i in range(queue.size()):
-		var a: Node = queue[i]
+	for i in range(q.queue.size()):
+		var a: Node = q.queue[i]
 		if is_instance_valid(a):
-			a.set_queue_target(queue_pos(i + serving.size()))
-	for i in range(serving.size()):
-		var a: Node = serving[i]["agent"]
+			a.set_queue_target(queue_pos(i + q.serving.size()))
+	for i in range(q.serving.size()):
+		var a: Node = q.serving[i]["agent"]
 		if is_instance_valid(a):
-			a.set_queue_target(front_pos() + Vector2((i - (serving.size() - 1) / 2.0) * 34, 0))
+			a.set_queue_target(front_pos() + Vector2((i - (q.serving.size() - 1) / 2.0) * 34, 0))
 
 
 func sync_helpers() -> void:

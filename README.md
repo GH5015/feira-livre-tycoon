@@ -136,15 +136,19 @@ godot --headless --fixed-fps 60 --path . -s res://tests/smoke_test.gd
 godot --headless --fixed-fps 60 --path . -s res://tests/regression_test.gd
 ```
 ```powershell
+godot --headless --fixed-fps 60 --path . -s res://tests/fidelity_test.gd
+```
+```powershell
 godot --headless --path . -s res://tests/balance_sim.gd
 ```
 
 - `hover_probe.gd` (com janela) — confere que menu, HUD, painéis e pausa recebem o clique do mouse.
-- `run_tests.gd` — 146 verificações (inclui o roteiro do tutorial) de regras econômicas, estoque, contabilidade, IA, save/load, uma semana simulada, o epílogo, as reações da IA, freguês sem orçamento e validação dos arquivos de dados.
+- `run_tests.gd` — 168 verificações (inclui o roteiro do tutorial) de regras econômicas, estoque, contabilidade (com compactação do razão), IA, save/load, 600 saves danificados (fuzz), formato antigo de save, desfechos do capítulo, uma semana simulada, o epílogo, as reações da IA, freguês sem orçamento e validação dos arquivos de dados.
 - `smoke_test.gd` — roda a partida real (cena, clientes visíveis, UI) por 5 dias, incluindo Augusto, Vértice e recarga.
-- `regression_test.gd` — com a cena completa: jogador parado na pausa, painéis que atualizam sem perder a rolagem, prazo da pechincha congelado na pausa, freguês sem dinheiro sem loop, campanha encerrada que não salva.
+- `regression_test.gd` — com a cena completa: jogador parado na pausa, deslocamento com o mesmo custo em minutos de jogo em 1x e 4x, painéis que atualizam sem perder a rolagem, prazo da pechincha congelado na pausa, freguês sem dinheiro sem loop, espaços de save e autosave rotativo, save danificado pulado no Continuar, confirmações, campanha encerrada que não salva.
+- `fidelity_test.gd` — o mesmo dia 1 (mesma seed, mesmo bot) na cena real e na simulação sem tela: o faturamento deve divergir menos de 10%, e 10 dias simulados com a mesma seed devem dar razões idênticos. Aceita uma seed: `-- 4242`.
 - Os testes usam slots de save próprios (`teste_*`) e não tocam na campanha do jogador.
-- `balance_sim.gd` — 20 dias com um jogador automático para calibrar dificuldade.
+- `balance_sim.gd` — simulação fiel (`FeiraSim`: os mesmos fregueses, filas e regras do jogo visível) com três bots (`FeiraBot`: cauteloso, agressivo, ausente) em 3 seeds; aceita o número de dias (`-- 40`) e grava `user://balanceamento.csv`.
 
 ## Próximos passos sugeridos (roadmap fase 2–5)
 

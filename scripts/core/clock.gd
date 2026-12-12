@@ -3,6 +3,7 @@ extends RefCounted
 ## Utilitários de calendário. A unidade interna é o minuto simulado absoluto (TDD §6.2).
 
 const MINUTES_PER_DAY := 1440
+const REAL_SECONDS_PER_MINUTE := 0.6   ## a 1x, 1 minuto do jogo = 0,6 s reais
 const WEEKDAYS := ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"]
 const MONTHS := ["", "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 const MONTH_DAYS := [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]

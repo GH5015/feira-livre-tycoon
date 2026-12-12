@@ -55,6 +55,36 @@ static func from_dict(d: Dictionary) -> Supplier:
 	return s
 
 
+const ITEM_STATE := ["stock", "price_index", "sold_today", "sold_yesterday", "event_mult"]
+
+
+## Só o que muda durante a campanha; o resto vem de res://data (TEC-08).
+func to_state() -> Dictionary:
+	var it := {}
+	for pid in items:
+		var row := {}
+		for k in ITEM_STATE:
+			row[k] = items[pid][k]
+		it[pid] = row
+	return {"items": it, "relationship": relationship.duplicate(), "negotiated": negotiated.duplicate(true)}
+
+
+## Aplica o estado salvo sobre um fornecedor montado a partir dos dados do jogo.
+## Produtos que deixaram de existir no fornecedor são ignorados; os novos começam do zero.
+func apply_state(st: Dictionary) -> void:
+	var it: Dictionary = st.get("items", {})
+	for pid in it:
+		if not items.has(pid):
+			continue
+		for k in ITEM_STATE:
+			if (it[pid] as Dictionary).has(k):
+				items[pid][k] = int(it[pid][k]) if items[pid][k] is int else float(it[pid][k])
+		items[pid]["stock"] = clampi(int(items[pid]["stock"]), 0, int(items[pid]["capacity"]))
+	for k in st.get("relationship", {}):
+		relationship[str(k)] = int(st["relationship"][k])
+	negotiated = (st.get("negotiated", {}) as Dictionary).duplicate(true)
+
+
 func to_dict() -> Dictionary:
 	return {
 		"id": id, "name": name, "kind": kind, "npc": npc, "visitable": visitable,

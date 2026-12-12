@@ -22,17 +22,29 @@ func _quests() -> void:
 		content.add_child(UIKit.wrap_label("Capítulo 1 concluído! Agora transforme a Banca da Cida na melhor da região e mande o Vértice embora da Vila Esperança." if not bool(c().flags.get("epilogue_complete", false)) else "Todo o conteúdo do protótipo foi concluído. Siga jogando livremente!", 17, UIKit.WOOD_DARK, 820))
 	else:
 		title_label.text = "Capítulo 1 — A feira resiste"
-		content.add_child(UIKit.wrap_label("Objetivo do capítulo: quitar a dívida da enchente até o dia %d e mostrar que a Banca da Cida ainda é a alma da feira (%s das vendas em um dia)." % [int(c().cfg("debt_due_day", 20)), Money.pct(float(c().cfg("victory_market_share", 0.3)), 0)], 17, UIKit.WOOD_DARK, 820))
+		var due := int(c().cfg("debt_due_day", 20))
+		content.add_child(UIKit.wrap_label("Objetivo do capítulo, até o fim do dia %d: quitar a dívida da enchente e mostrar que a Banca da Cida ainda é a alma da feira (%s das vendas em um dia)." % [due, Money.pct(float(c().cfg("victory_market_share", 0.3)), 0)], 17, UIKit.WOOD_DARK, 820))
+		var left := QuestService.days_left(c())
+		content.add_child(UIKit.label("Hoje é o último dia do prazo!" if left <= 0 else ("Faltam %d dias, contando hoje." % (left + 1)), 18, UIKit.RED if left <= 3 else UIKit.BLUE, true))
+		var debt := c().player_business().ledger.balance("emprestimos")
+		var share := float(c().flags.get("goal_share", 0.0))
+		var goal := float(c().cfg("victory_market_share", 0.3))
+		content.add_child(UIKit.label(("✔ Dívida quitada" if debt <= 0 else "● Dívida: falta %s" % Money.fmt(debt)), 16, UIKit.GREEN if debt <= 0 else UIKit.INK))
+		content.add_child(UIKit.label(("✔ " if share >= goal else "● ") + "Melhor dia na feira: %s de %s" % [Money.pct(share, 0), Money.pct(goal, 0)], 16, UIKit.GREEN if share >= goal else UIKit.INK))
+		content.add_child(UIKit.wrap_label("Sem a dívida paga no prazo, a banca é perdida. Com a dívida paga mas sem os %s, a banca fica, mas o capítulo termina numa vitória apertada." % Money.pct(goal, 0), 14, UIKit.MUTED, 820))
 	content.add_child(UIKit.separator())
 	for id in c().quests.get("active", []):
 		var q: Dictionary = QuestService.QUESTS[id]
 		content.add_child(UIKit.label(("★ " if q.get("main", false) else "● ") + str(q["title"]), 19, UIKit.BLUE, true))
 		content.add_child(UIKit.wrap_label(str(q["desc"]), 16, UIKit.INK, 820))
 	var done: Array = c().quests.get("done", [])
-	if not done.is_empty():
+	var failed: Array = c().quests.get("failed", [])
+	if not done.is_empty() or not failed.is_empty():
 		content.add_child(UIKit.separator())
 		for id in done:
 			content.add_child(UIKit.label("✔ " + str(QuestService.QUESTS[id]["title"]), 15, UIKit.GREEN))
+		for id in failed:
+			content.add_child(UIKit.label("✘ %s (prazo vencido)" % QuestService.QUESTS[id]["title"], 15, UIKit.RED))
 
 
 func _help() -> void:

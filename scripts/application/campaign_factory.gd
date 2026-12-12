@@ -3,6 +3,25 @@ extends RefCounted
 ## Cria uma nova campanha: Feira da Vila Esperança, em São Bento do Cerrado (cidade fictícia).
 
 
+## Fornecedores como estão nos dados do jogo (antes de qualquer estado de campanha).
+static func load_suppliers() -> Dictionary:
+	var out := {}
+	var sdata: Variant = DataLoader.load_json("res://data/suppliers/suppliers.json")
+	for sd in (sdata if sdata is Array else []):
+		var s := Supplier.from_dict(sd)
+		out[s.id] = s
+	return out
+
+
+static func load_employees() -> Dictionary:
+	var out := {}
+	var edata: Variant = DataLoader.load_json("res://data/employees/candidates.json")
+	for ed in (edata if edata is Array else []):
+		var e := Employee.from_dict(ed)
+		out[e.id] = e
+	return out
+
+
 static func load_config() -> Dictionary:
 	var d: Variant = DataLoader.load_json("res://data/balancing/balancing.json")
 	return d if d is Dictionary else {}
@@ -17,14 +36,8 @@ static func create(catalog: ProductCatalog, config: Dictionary, profiles: Array[
 	c.rng.seed = c.seed_value
 	c.now = int(config.get("start_day_minute", 300))
 
-	var sdata: Variant = DataLoader.load_json("res://data/suppliers/suppliers.json")
-	for sd in (sdata if sdata is Array else []):
-		var s := Supplier.from_dict(sd)
-		c.suppliers[s.id] = s
-	var edata: Variant = DataLoader.load_json("res://data/employees/candidates.json")
-	for ed in (edata if edata is Array else []):
-		var e := Employee.from_dict(ed)
-		c.employees[e.id] = e
+	c.suppliers = load_suppliers()
+	c.employees = load_employees()
 
 	# --- Banca do jogador: herança da Dona Cida ---
 	var pb := Business.new()

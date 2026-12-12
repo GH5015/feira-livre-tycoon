@@ -36,7 +36,8 @@ static func willingness_to_pay(shopper: Dictionary, ref_price: int, quality: flo
 
 ## Avalia uma oferta de uma banca para um item da lista do cliente.
 ## Retorna {ok, utility, wtp, price, quality, qty, haggle_price}.
-static func evaluate(c: Campaign, shopper: Dictionary, b: Business, product_id: String, queue_len: int = 0) -> Dictionary:
+## `rng`: o do próprio freguês (determinístico); sem ele, o da campanha.
+static func evaluate(c: Campaign, shopper: Dictionary, b: Business, product_id: String, queue_len: int = 0, rng: RandomNumberGenerator = null) -> Dictionary:
 	var offer := b.offer_for(product_id, c.now, c.xepa_discount())
 	if offer.is_empty():
 		return {"ok": false, "reason": "sem oferta"}
@@ -66,13 +67,31 @@ static func evaluate(c: Campaign, shopper: Dictionary, b: Business, product_id: 
 	utility += float(shopper.get("noise", 0.0))
 	var ok := float(price) <= wtp
 	var ratio := wtp / float(maxi(price, 1))
-	var base_qty := float(shopper.get("qty_mult", 1.0)) * (1.0 + c.rng.randf() * 0.8)
+	var base_qty := float(shopper.get("qty_mult", 1.0)) * (1.0 + (rng if rng else c.rng).randf() * 0.8)
 	var qty := int(round(base_qty * clampf(pow(ratio, p.elasticity), 0.5, 1.8)))
 	qty = clampi(qty, 1, offer["qty"])
 	var haggle_price := -1
 	if not ok and float(price) <= wtp * 1.22:
 		haggle_price = maxi(10, int(floor(wtp / 10.0)) * 10)
 	return {"ok": ok, "utility": utility, "wtp": wtp, "price": price, "quality": quality, "qty": qty, "haggle_price": haggle_price, "ref": ref}
+
+
+## Fregueses que chegam à feira neste minuto (valor esperado; a parte fracionária é sorteada).
+static func spawn_rate(c: Campaign) -> float:
+	var m := c.minute_of_day()
+	var rate := float(c.cfg("customer_spawn_per_minute", 0.55))
+	rate *= flow_factor(m, int(c.cfg("feira_open", 420)), int(c.cfg("feira_close", 780)))
+	rate *= float(c.weather.get("customer_mult", 1.0))
+	var avg_rep := 0.0
+	var bs := c.active_businesses()
+	for b in bs:
+		avg_rep += b.reputation
+	avg_rep /= maxf(1.0, bs.size())
+	rate *= 0.75 + avg_rep / 200.0
+	rate *= 1.0 + 0.12 * (bs.size() - 3)  # mais bancas atraem mais gente para a feira
+	if c.player_business().attraction_until > c.now:
+		rate *= 1.25
+	return rate
 
 
 ## Escolhe a melhor banca para um produto. Retorna {} se nenhuma for aceitável.

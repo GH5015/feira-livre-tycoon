@@ -3,7 +3,7 @@ extends RefCounted
 ## Estado dinâmico completo da campanha (separado dos dados estáticos, TDD §28).
 ## Não depende de cenas nem da interface: pode ser simulado e testado em modo headless.
 
-const VERSION := 2
+const VERSION := 4   ## 3: razão com totais diários · 4: fornecedores e funcionários só com o estado (dados fixos vêm de res://data)
 
 ## Dados estáticos (não salvos — recarregados de res://data)
 var catalog: ProductCatalog
@@ -13,7 +13,8 @@ var profiles: Array[CustomerProfile] = []
 ## Estado dinâmico
 var now: int = 300
 var seed_value: int = 0
-var rng := RandomNumberGenerator.new()
+var rng := RandomNumberGenerator.new()   ## dia, clima, eventos, IA e fornecedores (consumido por minuto de jogo)
+var streams: Dictionary = {}             ## nome -> RandomNumberGenerator derivado da seed (TEC-05)
 var businesses: Dictionary = {}          ## id -> Business
 var business_order: Array[String] = []
 var player_business_id: String = "banca_cida"
@@ -142,26 +143,44 @@ func market_share_today() -> Dictionary:
 	return out
 
 
+## Gerador de um subsistema (ex.: "clientes"), derivado da seed da campanha. Cada subsistema
+## tem a própria sequência, então sortear num não muda os resultados do outro.
+func stream(name: String) -> RandomNumberGenerator:
+	if not streams.has(name):
+		var r := RandomNumberGenerator.new()
+		r.seed = hash("%d:%s" % [seed_value, name])
+		streams[name] = r
+	return streams[name]
+
+
+func _stream_states() -> Dictionary:
+	var out := {}
+	for k in streams:
+		out[k] = str((streams[k] as RandomNumberGenerator).state)
+	return out
+
+
 func to_dict() -> Dictionary:
 	var bs: Dictionary = {}
 	for id in businesses:
 		bs[id] = (businesses[id] as Business).to_dict()
 	var ss: Dictionary = {}
 	for id in suppliers:
-		ss[id] = (suppliers[id] as Supplier).to_dict()
+		ss[id] = (suppliers[id] as Supplier).to_state()
 	var es: Dictionary = {}
 	for id in employees:
-		es[id] = (employees[id] as Employee).to_dict()
+		es[id] = (employees[id] as Employee).to_state()
 	return {
 		"version": VERSION,
 		"now": now,
 		"seed": seed_value,
 		"rng_state": str(rng.state),
+		"streams": _stream_states(),
 		"businesses": bs,
 		"business_order": Array(business_order),
 		"player_business_id": player_business_id,
-		"suppliers": ss,
-		"employees": es,
+		"supplier_state": ss,
+		"employee_state": es,
 		"loyalty": loyalty.duplicate(true),
 		"player": player.duplicate(true),
 		"quests": quests.duplicate(true),
@@ -184,18 +203,35 @@ static func from_dict(d: Dictionary, catalog_value: ProductCatalog, config_value
 	c.rng.seed = c.seed_value
 	if d.has("rng_state"):
 		c.rng.state = int(str(d["rng_state"]))
+	var st: Variant = d.get("streams", {})
+	if st is Dictionary:
+		for k in st:
+			c.stream(str(k)).state = int(str(st[k]))
 	var bs: Dictionary = d.get("businesses", {})
 	for id in bs:
 		c.businesses[id] = Business.from_dict(bs[id])
 	for id in d.get("business_order", []):
 		c.business_order.append(str(id))
 	c.player_business_id = str(d.get("player_business_id", "banca_cida"))
-	var ss: Dictionary = d.get("suppliers", {})
-	for id in ss:
-		c.suppliers[id] = Supplier.from_dict(ss[id])
-	var es: Dictionary = d.get("employees", {})
-	for id in es:
-		c.employees[id] = Employee.from_dict(es[id])
+	if d.has("supplier_state"):
+		# v4+: dados fixos vêm do jogo, o save só traz o estado (TEC-08)
+		c.suppliers = CampaignFactory.load_suppliers()
+		c.employees = CampaignFactory.load_employees()
+		var sst: Dictionary = d.get("supplier_state", {})
+		for id in sst:
+			if c.suppliers.has(id):
+				(c.suppliers[id] as Supplier).apply_state(sst[id])
+		var est: Dictionary = d.get("employee_state", {})
+		for id in est:
+			if c.employees.has(id):
+				(c.employees[id] as Employee).apply_state(est[id])
+	else:
+		var ss: Dictionary = d.get("suppliers", {})
+		for id in ss:
+			c.suppliers[id] = Supplier.from_dict(ss[id])
+		var es: Dictionary = d.get("employees", {})
+		for id in es:
+			c.employees[id] = Employee.from_dict(es[id])
 	c.loyalty = d.get("loyalty", {})
 	c.player = d.get("player", c.player)
 	c.quests = d.get("quests", c.quests)

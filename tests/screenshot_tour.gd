@@ -33,6 +33,7 @@ func _process(_delta: float) -> bool:
 		0:
 			if frames == 20:
 				shot("01_menu")
+				game.save_slot = "teste_tour"   # nunca grava nos espaços da campanha do jogador
 				main._new_game()
 			if frames == 40:
 				shot("02_intro")

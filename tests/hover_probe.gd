@@ -22,6 +22,7 @@ func _process(_d: float) -> bool:
 	f += 1
 	if f == 20:
 		_hover("menu/Nova campanha", _find_button(main.ui.menu_layer, "Nova campanha"))
+		root.get_node("Game").save_slot = "teste_tour"   # nunca grava nos espaços da campanha do jogador
 		main._new_game()
 	if f == 40:
 		main.ui._end_dialogue("")

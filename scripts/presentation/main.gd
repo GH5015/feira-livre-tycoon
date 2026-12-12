@@ -13,8 +13,15 @@ func _ready() -> void:
 	add_child(ui)
 	ui.request_new_game.connect(_new_game)
 	ui.request_continue.connect(_continue)
+	ui.request_load.connect(_load_slot)
 	ui.request_main_menu.connect(_main_menu)
 	get_viewport().size_changed.connect(_on_resize)
+	get_tree().auto_accept_quit = false   ## fechar a janela no meio da partida pergunta se quer salvar
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		ui.ask_quit()
 
 
 func _new_game() -> void:
@@ -32,10 +39,13 @@ func _new_game() -> void:
 
 
 func _continue() -> void:
-	if Game.load_campaign():
+	_load_slot("")
+
+
+## Carrega um espaço ("" = o mais recente). Se falhar, a tela atual continua.
+func _load_slot(slot: String) -> void:
+	if Game.load_campaign(slot):
 		_build_world()
-	elif world == null:
-		ui.show_main_menu()
 
 
 func _main_menu() -> void:

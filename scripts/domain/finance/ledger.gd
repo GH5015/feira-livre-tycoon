@@ -1,8 +1,11 @@
 class_name Ledger
 extends RefCounted
 ## Contabilidade em partidas dobradas (TDD §14).
-## Todo lançamento precisa fechar débito = crédito. Saldos e relatórios são
-## derivados dos lançamentos — nunca mantidos em duplicidade.
+## Todo lançamento precisa fechar débito = crédito.
+##
+## Fechamento diário: além dos saldos, o razão guarda o total por conta de cada dia.
+## Os lançamentos detalhados ficam só para os últimos dias (`compact`); relatórios de dias
+## inteiros saem dos totais diários. Assim o save não cresce com cada venda da campanha.
 
 const ACCOUNTS := {
 	"caixa": {"name": "Caixa", "type": "asset"},
@@ -19,8 +22,9 @@ const ACCOUNTS := {
 }
 const EXPENSE_ACCOUNTS := ["salarios", "fretes", "taxas", "perdas"]
 
-var entries: Array = []          ## [{id, at, memo, tag, lines:[{account, debit, credit}]}]
-var _balances: Dictionary = {}   ## account -> débito - crédito
+var entries: Array = []          ## lançamentos recentes: [{id, at, memo, tag, lines:[{account, debit, credit}]}]
+var _balances: Dictionary = {}   ## account -> débito - crédito (todo o histórico)
+var _days: Dictionary = {}       ## dia -> {account -> débito - crédito do dia}
 var _next_id := 1
 
 
@@ -53,6 +57,7 @@ func post(at: int, memo: String, lines: Array, tag: String = "") -> bool:
 		var c := int(line.get("credit", 0))
 		clean.append({"account": acc, "debit": d, "credit": c})
 		_balances[acc] = int(_balances.get(acc, 0)) + d - c
+	_add_to_day(at, clean)
 	entries.append({"id": _next_id, "at": at, "memo": memo, "tag": tag, "lines": clean})
 	_next_id += 1
 	return true
@@ -64,18 +69,60 @@ func balance(account: String) -> int:
 	return raw if is_debit_nature(account) else -raw
 
 
+func _add_to_day(at: int, lines: Array) -> void:
+	var day := Clock.day_of(at)
+	var t: Dictionary = _days.get(day, {})
+	for line in lines:
+		var acc: String = line["account"]
+		t[acc] = int(t.get(acc, 0)) + int(line["debit"]) - int(line["credit"])
+	_days[day] = t
+
+
 ## Movimentação por conta num período [from_at, to_at), na natureza da conta.
+## Dias inteiros vêm dos totais diários; pedaços de dia, dos lançamentos recentes.
 func period_totals(from_at: int, to_at: int) -> Dictionary:
-	var out: Dictionary = {}
+	var raw: Dictionary = {}
+	if to_at <= from_at:
+		return raw
+	var first := Clock.day_of(maxi(from_at, 0))
+	var last := Clock.day_of(to_at - 1)
+	var partial_from := -1
+	var partial_to := -1
+	for d in _days:
+		var day: int = d
+		if day < first or day > last:
+			continue
+		var ds := Clock.day_start(day)
+		if from_at <= ds and ds + Clock.MINUTES_PER_DAY <= to_at:
+			var t: Dictionary = _days[day]
+			for acc in t:
+				raw[acc] = int(raw.get(acc, 0)) + int(t[acc])
+	# pedaços de dia no começo e no fim do período
 	for e in entries:
 		var at: int = e["at"]
 		if at < from_at or at >= to_at:
 			continue
+		var ds := Clock.day_start(Clock.day_of(at))
+		if from_at <= ds and ds + Clock.MINUTES_PER_DAY <= to_at:
+			continue   # dia inteiro: já somado
 		for line in e["lines"]:
 			var acc: String = line["account"]
-			var delta: int = int(line["debit"]) - int(line["credit"])
-			out[acc] = int(out.get(acc, 0)) + (delta if is_debit_nature(acc) else -delta)
+			raw[acc] = int(raw.get(acc, 0)) + int(line["debit"]) - int(line["credit"])
+	var out: Dictionary = {}
+	for acc in raw:
+		out[acc] = int(raw[acc]) if is_debit_nature(acc) else -int(raw[acc])
 	return out
+
+
+## Descarta os lançamentos detalhados anteriores a `before_at` (os saldos e totais diários ficam).
+func compact(before_at: int) -> int:
+	var keep: Array = []
+	for e in entries:
+		if int(e["at"]) >= before_at:
+			keep.append(e)
+	var removed := entries.size() - keep.size()
+	entries = keep
+	return removed
 
 
 ## DRE simplificada do período.
@@ -114,12 +161,23 @@ func balance_sheet() -> Dictionary:
 	}
 
 
-## Verificação de integridade: soma de todos os saldos brutos deve ser zero.
+## Verificação de integridade: soma dos saldos brutos é zero e os totais diários
+## somam exatamente os saldos de cada conta.
 func is_balanced() -> bool:
 	var s := 0
 	for k in _balances:
 		s += int(_balances[k])
-	return s == 0
+	if s != 0:
+		return false
+	var from_days := {}
+	for d in _days:
+		var t: Dictionary = _days[d]
+		for acc in t:
+			from_days[acc] = int(from_days.get(acc, 0)) + int(t[acc])
+	for acc in ACCOUNTS:
+		if int(from_days.get(acc, 0)) != int(_balances.get(acc, 0)):
+			return false
+	return true
 
 
 func recent(n: int) -> Array:
@@ -128,7 +186,10 @@ func recent(n: int) -> Array:
 
 
 func to_dict() -> Dictionary:
-	return {"entries": entries.duplicate(true), "next_id": _next_id}
+	var days := {}
+	for d in _days:
+		days[str(d)] = (_days[d] as Dictionary).duplicate()
+	return {"entries": entries.duplicate(true), "next_id": _next_id, "balances": _balances.duplicate(), "days": days}
 
 
 static func from_dict(d: Dictionary) -> Ledger:
@@ -139,7 +200,20 @@ static func from_dict(d: Dictionary) -> Ledger:
 			lines.append({"account": str(line["account"]), "debit": int(line["debit"]), "credit": int(line["credit"])})
 		var entry := {"id": int(e["id"]), "at": int(e["at"]), "memo": str(e["memo"]), "tag": str(e.get("tag", "")), "lines": lines}
 		l.entries.append(entry)
-		for line in lines:
-			l._balances[line["account"]] = int(l._balances.get(line["account"], 0)) + int(line["debit"]) - int(line["credit"])
+	if d.has("balances"):
+		for acc in d["balances"]:
+			l._balances[str(acc)] = int(d["balances"][acc])
+		var days: Dictionary = d.get("days", {})
+		for k in days:
+			var t := {}
+			for acc in days[k]:
+				t[str(acc)] = int(days[k][acc])
+			l._days[int(k)] = t
+	else:
+		# saves até a versão 2: todo o histórico está nos lançamentos
+		for e in l.entries:
+			for line in e["lines"]:
+				l._balances[line["account"]] = int(l._balances.get(line["account"], 0)) + int(line["debit"]) - int(line["credit"])
+			l._add_to_day(int(e["at"]), e["lines"])
 	l._next_id = int(d.get("next_id", l.entries.size() + 1))
 	return l

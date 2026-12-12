@@ -37,6 +37,20 @@ static func from_dict(d: Dictionary) -> Employee:
 	return e
 
 
+## Só o que muda durante a campanha; nome, atributos e salário vêm de res://data (TEC-08).
+func to_state() -> Dictionary:
+	return {"employer_id": employer_id, "present_today": present_today, "satisfaction": satisfaction,
+		"days_worked": days_worked, "hired_day": hired_day}
+
+
+func apply_state(st: Dictionary) -> void:
+	employer_id = str(st.get("employer_id", employer_id))
+	present_today = bool(st.get("present_today", present_today))
+	satisfaction = float(st.get("satisfaction", satisfaction))
+	days_worked = int(st.get("days_worked", days_worked))
+	hired_day = int(st.get("hired_day", hired_day))
+
+
 func to_dict() -> Dictionary:
 	return {
 		"id": id, "name": name, "role": role, "age": age, "bio": bio,

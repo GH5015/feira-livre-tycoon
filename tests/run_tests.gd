@@ -16,7 +16,7 @@ func _initialize() -> void:
 		"test_market_share", "test_demand_reacts_to_price", "test_ai_restocks_and_prices",
 		"test_freight_delivery_arrives", "test_day_close_report", "test_save_load_roundtrip",
 		"test_simulated_week", "test_debt_payment_and_quests", "test_epilogue_and_vertice_retreat", "test_ai_invests_and_price_war",
-		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator",
+		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes",
 	]
 	for t in tests:
 		_current = t
@@ -261,9 +261,27 @@ func test_save_load_roundtrip() -> void:
 	var c3: Campaign = SaveRepository.load_campaign("teste_auto", c.catalog, c.config, c.profiles)["campaign"]
 	check(JSON.stringify(c3.to_dict()) == JSON.stringify(c2.to_dict()), "salvar/carregar é estável (idempotente)")
 	check(c3.player_business().ledger.entries.size() == pb.ledger.entries.size(), "lançamentos preservados")
-	for suffix in ["", ".bak", ".tmp"]:
-		if FileAccess.file_exists(SaveRepository.slot_path("teste_auto") + suffix):
-			DirAccess.remove_absolute(SaveRepository.slot_path("teste_auto") + suffix)
+	# TEC-08: o save guarda só o estado de fornecedores e funcionários
+	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SaveRepository.slot_path("teste_auto")))["campaign"]
+	check(not raw.has("suppliers") and raw.has("supplier_state") and not (raw["supplier_state"]["tonhao"] as Dictionary).has("description"), "TEC-08 save sem dados fixos de fornecedor")
+	var emp_id: String = c.employees.keys()[0]
+	BusinessService.hire(c, pb.id, emp_id)
+	(c.suppliers["tonhao"] as Supplier).relationship[pb.id] = 12345
+	SaveRepository.save(c, "teste_auto")
+	var c4: Campaign = SaveRepository.load_campaign("teste_auto", c.catalog, c.config, c.profiles)["campaign"]
+	check((c4.employees[emp_id] as Employee).employer_id == pb.id and (c4.employees[emp_id] as Employee).name == (c.employees[emp_id] as Employee).name, "TEC-08 contratação preservada, nome vem dos dados")
+	check(int((c4.suppliers["tonhao"] as Supplier).relationship.get(pb.id, 0)) == 12345 and int(c4.suppliers["tonhao"].items["banana"]["stock"]) == int(c.suppliers["tonhao"].items["banana"]["stock"]), "TEC-08 estoque e relacionamento do fornecedor preservados")
+	var legacy := c.to_dict()
+	var ss := {}
+	for id in c.suppliers:
+		ss[id] = (c.suppliers[id] as Supplier).to_dict()
+	legacy.erase("supplier_state")
+	legacy["suppliers"] = ss
+	var c5 := Campaign.from_dict(JSON.parse_string(JSON.stringify(legacy)), c.catalog, c.config, c.profiles)
+	check(int((c5.suppliers["tonhao"] as Supplier).relationship.get(pb.id, 0)) == 12345, "TEC-08 save antigo com fornecedores completos ainda carrega")
+	var meta := SaveRepository.read_meta("teste_auto")
+	check(int(meta.get("day", 0)) == c2.day() and meta.has("cash"), "save grava um resumo (dia, caixa) para a lista de espaços")
+	SaveRepository.delete_slot("teste_auto")
 	check(not SaveRepository.exists("teste_auto"), "teste não deixa arquivos de save para trás")
 
 
@@ -437,3 +455,137 @@ func test_data_validator() -> void:
 	bad = good.duplicate(true)
 	bad["products"] = []
 	check(not DataValidator.validate(bad).is_empty(), "catálogo vazio é apontado")
+
+func test_ledger_compaction() -> void:
+	# SAV-01: lançamentos antigos viram totais diários sem mudar saldos nem relatórios.
+	var l := Ledger.new()
+	l.post(0, "aporte", [{"account": "caixa", "debit": 100000}, {"account": "capital", "credit": 100000}])
+	for d in range(1, 11):
+		var at := Clock.day_start(d) + 500
+		l.post(at, "venda", [{"account": "caixa", "debit": 1000 * d}, {"account": "receita_vendas", "credit": 1000 * d}])
+		l.post(at + 60, "taxa", [{"account": "taxas", "debit": 150}, {"account": "caixa", "credit": 150}])
+	var day3 := l.income_statement(Clock.day_start(3), Clock.day_start(4))
+	var all_before := l.income_statement(0, Clock.day_start(11))
+	var half_day9 := l.income_statement(Clock.day_start(9), Clock.day_start(9) + 530)
+	var removed := l.compact(Clock.day_start(8))
+	check(removed > 0 and l.entries.size() == 6, "compactação removeu lançamentos antigos (sobraram %d)" % l.entries.size())
+	check(l.is_balanced() and l.balance("caixa") == 100000 + 55000 - 1500, "saldos intactos após compactar")
+	check(l.income_statement(Clock.day_start(3), Clock.day_start(4)) == day3, "DRE de um dia arquivado igual à de antes")
+	check(l.income_statement(0, Clock.day_start(11)) == all_before, "DRE acumulada igual à de antes")
+	check(l.income_statement(Clock.day_start(9), Clock.day_start(9) + 530)["faturamento"] == int(half_day9["faturamento"]), "pedaço de dia recente ainda sai dos lançamentos")
+	var l2 := Ledger.from_dict(JSON.parse_string(JSON.stringify(l.to_dict())))
+	check(l2.is_balanced() and l2.balance("caixa") == l.balance("caixa") and l2.income_statement(0, Clock.day_start(11)) == all_before, "save/carga preserva saldos e totais diários")
+	var legacy := {"entries": l.to_dict()["entries"], "next_id": 99}
+	check(Ledger.from_dict(legacy).is_balanced(), "save antigo (só lançamentos) continua carregando")
+
+func test_save_fuzz() -> void:
+	# SAV-03: saves truncados, com caracteres trocados ou com campos de tipo errado nunca
+	# causam erro de script; o backup é usado quando o principal está danificado.
+	var c := new_campaign(4242)
+	var pb := c.player_business()
+	PurchaseService.buy(c, pb.id, "tonhao", "tomate", 2, "carry")
+	BusinessService.unload_cart(c, pb.id)
+	SaleService.sell(c, pb.id, "tomate", 3, 800, "x")
+	SaveRepository.save(c, "teste_fuzz")
+	var path := SaveRepository.slot_path("teste_fuzz")
+	var text := FileAccess.get_file_as_string(path)
+	var good: Dictionary = JSON.parse_string(text)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026
+	var broken := 0
+	var refused := 0
+	for i in range(600):
+		var mutated := ""
+		match i % 3:
+			0:
+				mutated = text.substr(0, rng.randi_range(0, text.length() - 1))
+			1:
+				var pos := rng.randi_range(0, text.length() - 1)
+				mutated = text.substr(0, pos) + ["}", "\"", "x", "9", ",", "]", "{"][rng.randi() % 7] + text.substr(pos + 1)
+			_:
+				var d: Dictionary = good.duplicate(true)
+				_mutate(d["campaign"], rng)
+				mutated = JSON.stringify(d)
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		f.store_string(mutated)
+		f.close()
+		if FileAccess.file_exists(path + ".bak"):
+			DirAccess.remove_absolute(path + ".bak")
+		var res: Variant = SaveRepository.load_campaign("teste_fuzz", c.catalog, c.config, c.profiles)
+		if not (res is Dictionary and (res as Dictionary).has("ok")):
+			broken += 1
+		elif not res["ok"]:
+			refused += 1
+	check(broken == 0, "600 saves danificados sem erro de script (%d quebraram, %d recusados com mensagem)" % [broken, refused])
+	SaveRepository.delete_slot("teste_fuzz")
+	SaveRepository.save(c, "teste_fuzz")
+	SaveRepository.save(c, "teste_fuzz")
+	var f2 := FileAccess.open(path, FileAccess.WRITE)
+	f2.store_string(text.substr(0, 100))
+	f2.close()
+	var rec := SaveRepository.load_campaign("teste_fuzz", c.catalog, c.config, c.profiles)
+	check(rec["ok"] and rec["recovered"], "save principal danificado: carrega do backup")
+	SaveRepository.delete_slot("teste_fuzz")
+	var none := SaveRepository.load_campaign("teste_fuzz", c.catalog, c.config, c.profiles)
+	check(not none["ok"] and str(none["reason"]).contains("Carregar"), "sem save válido: mensagem orienta a tentar outro espaço")
+
+
+## Troca um valor qualquer da árvore por algo de tipo errado (ou apaga a chave).
+func _mutate(node: Variant, rng: RandomNumberGenerator) -> void:
+	var spots: Array = []
+	_collect(node, spots, 0)
+	if spots.is_empty():
+		return
+	var spot: Array = spots[rng.randi() % spots.size()]
+	var container: Variant = spot[0]
+	var key: Variant = spot[1]
+	var junk: Array = [null, "x", -7, 3.5, [], {}, true]
+	if container is Dictionary and rng.randf() < 0.3:
+		(container as Dictionary).erase(key)
+	else:
+		container[key] = junk[rng.randi() % junk.size()]
+
+
+func _collect(node: Variant, out: Array, depth: int) -> void:
+	if depth > 7:
+		return
+	if node is Dictionary:
+		for k in node:
+			out.append([node, k])
+			_collect(node[k], out, depth + 1)
+	elif node is Array:
+		for i in range((node as Array).size()):
+			out.append([node, i])
+			_collect(node[i], out, depth + 1)
+
+func test_chapter_outcomes() -> void:
+	# GD-04: paga/não paga × atingiu/não atingiu os 30% — cada combinação tem desfecho.
+	for paid in [true, false]:
+		for share in [true, false]:
+			var c := new_campaign(500)
+			var pb := c.player_business()
+			var due := int(c.cfg("debt_due_day", 20))
+			c.quests = {"active": ["q_divida", "q_share"], "done": ["q_heranca", "q_ceasa", "q_montar", "q_freguesia", "q_fechar"]}
+			c.flags["days_closed"] = 1
+			c.now = Clock.day_start(due) + 600
+			if paid:
+				pb.ledger.post(c.now, "aporte de teste", [{"account": "caixa", "debit": 300000}, {"account": "capital", "credit": 300000}])
+				BusinessService.pay_debt(c, pb.id, pb.ledger.balance("emprestimos"))
+			if share:
+				c.flags["goal_share"] = 0.5
+			DayService.close_day(c)
+			var label := "%s/%s" % ["paga" if paid else "não paga", "30%" if share else "sem 30%"]
+			var res := str(c.flags.get("chapter1_result", ""))
+			if not paid:
+				check(not c.game_over.is_empty() and not bool(c.game_over["victory"]), "GD-04 %s: derrota" % label)
+			elif share:
+				check(c.game_over.is_empty() and res == "completa", "GD-04 %s: vitória completa" % label)
+			else:
+				check(c.game_over.is_empty() and res == "apertada" and (c.quests["failed"] as Array).has("q_share"), "GD-04 %s: vitória apertada, meta registrada como perdida" % label)
+			if c.game_over.is_empty():
+				check(QuestService.is_active(c, "q_vertice"), "GD-04 %s: epílogo aberto" % label)
+	# a meta não conta dias anteriores à missão
+	var c2 := new_campaign(501)
+	c2.flags["best_share"] = 0.9
+	QuestService.check(c2)
+	check(float(c2.flags.get("goal_share", 0.0)) == 0.0, "GD-04 participação de antes da missão não conta para a meta")

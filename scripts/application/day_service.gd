@@ -2,6 +2,7 @@ class_name DayService
 extends RefCounted
 ## Ciclos de simulação (TDD §6.3): minuto a minuto, abertura e fechamento diário.
 
+const LEDGER_DETAIL_DAYS := 7   ## dias com lançamentos detalhados no razão (o resto vira total diário)
 const WEATHERS := [
 	{"id": "sol", "name": "Ensolarado", "customer_mult": 1.0, "decay_mult": 1.0, "w": 5.0},
 	{"id": "nublado", "name": "Nublado", "customer_mult": 0.92, "decay_mult": 0.9, "w": 3.0},
@@ -149,6 +150,9 @@ static func close_day(c: Campaign) -> Dictionary:
 	var my_share := float(shares.get(pb.id, 0.0))
 	if total > 0:
 		c.flags["best_share"] = maxf(float(c.flags.get("best_share", 0.0)), my_share)
+		# GD-04: a meta do capítulo só conta dias fechados com a missão ativa e dentro do prazo
+		if QuestService.is_active(c, "q_share") and day <= int(c.cfg("debt_due_day", 20)):
+			c.flags["goal_share"] = maxf(float(c.flags.get("goal_share", 0.0)), my_share)
 	c.emit("MARKET_SHARE_UPDATED", {"shares": shares, "total": total})
 	_vertice_pressure(c, shares, my_share)
 	# Relatório do jogador, derivado do razão contábil
@@ -175,11 +179,14 @@ static func close_day(c: Campaign) -> Dictionary:
 	for sid in c.suppliers:
 		(c.suppliers[sid] as Supplier).daily_restock(c.catalog, c.month(), c.rng)
 	c.flags["days_closed"] = int(c.flags.get("days_closed", 0)) + 1
+	# Fechamento contábil: lançamentos detalhados só dos últimos dias (os totais diários ficam).
+	var keep_from := Clock.day_start(day - LEDGER_DETAIL_DAYS + 1)
+	for id in c.businesses:
+		(c.businesses[id] as Business).ledger.compact(keep_from)
 	c.emit("DAY_ENDED", report)
-	# Prazo da dívida
-	if day >= int(c.cfg("debt_due_day", 20)) and pb.ledger.balance("emprestimos") > 0 and c.game_over.is_empty():
-		c.game_over = {"victory": false, "reason": "O prazo da Cooperativa venceu. A dívida foi vendida ao Grupo Vértice, que tomou o ponto da Banca da Cida."}
-		c.emit("GAME_OVER", c.game_over)
+	# Fim do prazo do Capítulo 1 (GD-04): toda combinação das duas metas tem desfecho.
+	QuestService.check(c)
+	QuestService.resolve_deadline(c, day)
 	# Avança para 05:00 do dia seguinte
 	c.now = Clock.day_start(day + 1) + int(c.cfg("start_day_minute", 300))
 	start_day(c)

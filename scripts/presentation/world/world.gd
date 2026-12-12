@@ -4,13 +4,8 @@ extends Node2D
 const GroundScript := preload("res://scripts/presentation/world/ground.gd")
 
 ## Pontos de barraca na Rua das Palmeiras. Fileira de cima (freguês embaixo) e de baixo.
-const SPOTS := {
-	"top_1": Vector2(1450, 850), "top_2": Vector2(1750, 850), "top_3": Vector2(2050, 850),
-	"top_4": Vector2(2350, 850), "top_5": Vector2(2650, 850), "top_6": Vector2(2950, 850),
-	"bot_1": Vector2(1600, 1190), "bot_2": Vector2(1900, 1190), "bot_3": Vector2(2200, 1190),
-	"bot_4": Vector2(2500, 1190), "bot_5": Vector2(2800, 1190),
-}
-const BUSINESS_SPOTS := {"seu_jorge": "top_2", "banca_cida": "top_3", "emporio_fatima": "top_4", "vertice": "bot_3"}
+const SPOTS := FeiraLayout.SPOTS          ## geografia compartilhada com a simulação (domínio)
+const BUSINESS_SPOTS := FeiraLayout.BUSINESS_SPOTS
 const DECO := {
 	"top_1": ["pastel", "Pastel do Japa"], "top_5": ["caldo", "Caldo de Cana Gelado"],
 	"top_6": ["temperos", "Temperos da Bahia"], "bot_1": ["flores", "Flores da Lú"],
@@ -26,13 +21,13 @@ var tonhao: NPCActor
 var cida: NPCActor
 var augusto: NPCActor
 var modulate_node: CanvasModulate
-var rng := RandomNumberGenerator.new()
+var rng := RandomNumberGenerator.new()   ## só aparência e falas de NPC; a economia usa Campaign.stream
 var customers: Array = []
 var phone_pos := Vector2(1330, 730)
 
 
 func _ready() -> void:
-	rng.randomize()
+	rng.seed = hash("visual:%d" % (Game.campaign.seed_value if Game.campaign else 0))
 	add_child(GroundScript.new())
 	modulate_node = CanvasModulate.new()
 	add_child(modulate_node)
@@ -322,36 +317,20 @@ func _on_tick(_now: int) -> void:
 
 func _spawn_customers() -> void:
 	var c := Game.campaign
-	if not c.is_feira_open() or customers.size() >= int(Game.config.get("max_customers", 32)):
+	if not c.is_feira_open() or customers.size() >= int(c.cfg("max_customers", 32)):
 		return
-	var m := c.minute_of_day()
-	var rate := float(Game.config.get("customer_spawn_per_minute", 0.55))
-	rate *= DemandModel.flow_factor(m, int(Game.config.get("feira_open", 420)), int(Game.config.get("feira_close", 780)))
-	rate *= float(c.weather.get("customer_mult", 1.0))
-	var avg_rep := 0.0
-	var bs := c.active_businesses()
-	for b in bs:
-		avg_rep += b.reputation
-	avg_rep /= maxf(1.0, bs.size())
-	rate *= 0.75 + avg_rep / 200.0
-	rate *= 1.0 + 0.12 * (bs.size() - 3)  # mais bancas atraem mais gente para a feira
-	if c.player_business().attraction_until > c.now:
-		rate *= 1.25
+	# TEC-05: chegadas sorteadas no fluxo "clientes" da campanha, uma vez por minuto de jogo
+	var stream := c.stream("clientes")
+	var rate := DemandModel.spawn_rate(c)
 	while rate > 0.0:
-		if rng.randf() < minf(rate, 1.0):
-			_spawn_one()
+		if stream.randf() < minf(rate, 1.0):
+			_spawn_one(stream)
 		rate -= 1.0
 
 
-func _spawn_one() -> void:
-	var c := Game.campaign
-	var profile := DemandModel.pick_profile(c, rng)
-	var shopper := DemandModel.make_shopper(c, profile, rng)
-	var left := rng.randf() < 0.5
-	var spawn := Vector2(1250 if left else 3260, 1000 + rng.randf_range(-60, 60))
-	var exit_p := Vector2(1250 if rng.randf() < 0.5 else 3260, 1000 + rng.randf_range(-60, 60))
+func _spawn_one(stream: RandomNumberGenerator) -> void:
 	var a := CustomerAgent.new()
-	a.setup(self, shopper, profile, spawn, exit_p, rng)
+	a.setup(self, CustomerMind.arrive(Game.campaign, stream))
 	entities.add_child(a)
 	customers.append(a)
 
@@ -375,8 +354,7 @@ func _on_game_event(type: String, data: Dictionary) -> void:
 					a.queue_free()
 			customers.clear()
 			for sv in economic_stalls():
-				(sv as StallView).queue.clear()
-				(sv as StallView).serving.clear()
+				(sv as StallView).q.clear()
 			_refresh_story_npcs()
 
 

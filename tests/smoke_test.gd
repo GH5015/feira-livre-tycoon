@@ -109,8 +109,8 @@ func _process(_delta: float) -> bool:
 	return false
 
 
+## Apaga todos os arquivos deste teste (rápido, espaços, automáticos, backups e resumos).
 func _remove_slot() -> void:
-	for suffix in ["", ".bak", ".tmp"]:
-		var p: String = SaveRepository.slot_path(SLOT) + str(suffix)
-		if FileAccess.file_exists(p):
-			DirAccess.remove_absolute(p)
+	for f in DirAccess.get_files_at(SaveRepository.SAVE_DIR):
+		if str(f).begins_with(SLOT):
+			DirAccess.remove_absolute("%s/%s" % [SaveRepository.SAVE_DIR, f])
