@@ -241,17 +241,34 @@ func _build_upgrades(pb: Business) -> void:
 	content.add_child(UIKit.wrap_label("Melhorias entram no balanço como equipamentos e perdem valor todo dia (depreciação em %d dias). Revendidas, rendem %d%% do valor que ainda têm." % [int(c().cfg("upgrade_life_days", 120)), int(float(c().cfg("resale_ratio", 0.6)) * 100)], 14, UIKit.MUTED, 900))
 
 ## GD-01b: Kombi, segunda banca e contratos de fornecimento.
+var _kombi_armed := false
+
+
 func _build_expansion(pb: Business) -> void:
 	content.add_child(UIKit.label("Caixa: %s" % Money.fmt(pb.cash()), 18, UIKit.GREEN, true))
 	# Kombi
 	if ExpansionService.has_kombi(pb):
-		content.add_child(UIKit.label("Kombi na garagem: frete das compras só no combustível (%d%% do frete)." % int(float(c().cfg("kombi_freight_share", 0.35)) * 100), 16, UIKit.INK))
+		var krow := UIKit.hbox(8)
+		krow.add_child(UIKit.label("Kombi na garagem: +%.0f kg na compra e frete só no combustível (%d%% do frete)." % [float(c().cfg("kombi_capacity", 300.0)), int(float(c().cfg("kombi_freight_share", 0.35)) * 100)], 16, UIKit.INK))
+		# Dois cliques: o primeiro só arma a venda (a segunda banca fecha junto).
+		var sk := UIKit.button(("Confirmar: vender por %s e fechar a banca 2?" if _kombi_armed else "Vender a Kombi — %s") % Money.fmt(ExpansionService.kombi_resale(c(), pb)), func() -> void:
+			if not _kombi_armed:
+				_kombi_armed = true
+			else:
+				_kombi_armed = false
+				if Game.act(ExpansionService.sell_kombi(c(), pb.id)).get("ok", false):
+					EventBus.notify("Kombi vendida. A mercadoria da segunda banca voltou para a principal.", "ok")
+			rebuild())
+		sk.tooltip_text = "Saída para quem ficou sem caixa: vende pelo valor contábil com deságio. A segunda banca fecha."
+		krow.add_child(sk)
+		content.add_child(krow)
 	else:
 		var kb := UIKit.button("Comprar Kombi usada — %s" % Money.fmt(ExpansionService.KOMBI_PRICE), func() -> void:
 			if Game.act(ExpansionService.buy_kombi(c(), pb.id)).get("ok", false):
-				EventBus.notify("A Kombi é sua! Fretes mais baratos e dá pra abrir uma segunda banca.", "ok")
+				EventBus.notify("A Kombi é sua! Cabe muito mais mercadoria na compra, o frete fica mais barato e dá pra abrir uma segunda banca.", "ok")
 			rebuild())
 		kb.disabled = pb.cash() < ExpansionService.KOMBI_PRICE
+		kb.tooltip_text = "+%.0f kg na compra da madrugada, frete por %d%% do preço e caminho para a segunda banca. Combustível: %s por dia de segunda banca." % [float(c().cfg("kombi_capacity", 300.0)), int(float(c().cfg("kombi_freight_share", 0.35)) * 100), Money.fmt(int(c().cfg("kombi_fuel_per_day", 800)))]
 		content.add_child(kb)
 	content.add_child(UIKit.separator())
 	# Segunda banca
@@ -270,6 +287,11 @@ func _build_expansion(pb: Business) -> void:
 		var last: Dictionary = br.get("last", {})
 		if not last.is_empty():
 			content.add_child(UIKit.label("Último dia: %d fregueses, %s vendidos%s" % [int(last.get("customers", 0)), Money.fmt(int(last.get("revenue", 0))), (" — " + str(last["note"])) if last.has("note") else ""], 15, UIKit.INK))
+			if last.has("result"):
+				var res := int(last["result"])
+				var rl := UIKit.label("Resultado da banca 2: %s%s (venda − mercadoria − taxa, combustível e salário de %s)" % ["+" if res >= 0 else "", Money.fmt(res), Money.fmt(int(last.get("costs", 0)))], 15, UIKit.GREEN if res >= 0 else UIKit.RED)
+				rl.tooltip_text = "Produto sem preço na banca principal sai pelo preço sugerido. Mercadoria que encalha lá também estraga."
+				content.add_child(rl)
 		var staff := UIKit.hbox(8)
 		for e in c().hired_by(pb.id):
 			var to_branch := e.assignment != "banca2"
@@ -307,7 +329,7 @@ func _build_expansion(pb: Business) -> void:
 				EventBus.notify("%s contratado." % ad["name"], "ok")
 			rebuild())
 		abtn.disabled = on or pb.cash() < int(ad["price"])
-		abtn.tooltip_text = ("Traz %d%% mais gente à feira por %d dias." % [int(float(ad["crowd"]) * 100), int(ad["days"])]) if kind == "radio" else "+%.1f de reputação (uma vez por dia)." % float(ad["reputation"])
+		abtn.tooltip_text = ("Por %d dias: %d%% mais gente na feira, e quem ouviu o anúncio procura a sua banca primeiro. Só compensa se a banca dá conta de atender: com fila e sem ajudante, o freguês extra desiste." % [int(ad["days"]), int(float(ad["crowd"]) * 100)]) if kind == "radio" else "+%.1f de reputação (uma vez por dia)." % float(ad["reputation"])
 		ads.add_child(abtn)
 	content.add_child(ads)
 	content.add_child(UIKit.separator())

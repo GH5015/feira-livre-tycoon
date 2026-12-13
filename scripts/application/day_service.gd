@@ -31,6 +31,9 @@ static func on_minute(c: Campaign) -> void:
 		c.emit("XEPA_STARTED", {})
 	if m == int(c.cfg("feira_close", 780)):
 		c.emit("FEIRA_CLOSED", {})
+	if m == CompetitorAI.SECOND_PASS_MINUTE:
+		for b in c.active_businesses():
+			CompetitorAI.second_pass(c, b)
 	if m == 600 or m == int(c.cfg("xepa_from", 720)) + 5:
 		for b in c.active_businesses():
 			CompetitorAI.midday(c, b)

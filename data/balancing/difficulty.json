@@ -1,8 +1,8 @@
 {
   "tranquilo": {"name": "Tranquilo", "blurb": "Dívida menor, juros baixos, mais prazo e freguesia farta. Para conhecer a feira sem pressa.",
-    "overrides": {"starting_debt": 180000, "debt_due_day": 24, "loan_daily_rate": 0.002, "loan_installment": 20000, "customer_spawn_per_minute": 0.62, "vertice_arrival_day": 8, "ai_markup_mult": 1.1, "victory_market_share": 0.27}},
+    "overrides": {"starting_debt": 230000, "debt_due_day": 24, "loan_daily_rate": 0.002, "loan_installment": 20000, "customer_spawn_per_minute": 0.62, "vertice_arrival_day": 8, "ai_markup_mult": 1.1, "victory_market_share": 0.27}},
   "normal": {"name": "Normal", "blurb": "O desafio como foi pensado: dá para salvar a banca, mas cada decisão pesa.",
-    "overrides": {"starting_debt": 250000}},
+    "overrides": {"starting_debt": 285000}},
   "dificil": {"name": "Difícil", "blurb": "Dívida maior, juros altos, prazo curto, freguesia escassa e concorrentes afiados.",
     "overrides": {"starting_debt": 300000, "debt_due_day": 18, "loan_daily_rate": 0.006, "loan_installment": 40000, "customer_spawn_per_minute": 0.5, "vertice_arrival_day": 4, "ai_markup_mult": 0.92, "victory_market_share": 0.33, "late_fee": 0.04}}
 }

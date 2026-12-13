@@ -7,6 +7,43 @@ extends RefCounted
 ## ai = {markup, markups:{pid}, focus:[categorias], suppliers:[ids], aggressiveness, last_sold:{pid}, budget_share}
 
 
+const FIRST_PASS_SHARE := 0.4   ## fração do estoque do fornecedor que a IA leva às 05:00 (GD-05)
+const SECOND_PASS_MINUTE := 360 ## 06:00: a IA completa o pedido com o que sobrou
+
+
+## 06:00: completa o pedido da madrugada com o que ainda houver no fornecedor (chega mais tarde).
+static func second_pass(c: Campaign, b: Business) -> void:
+	if not b.active or b.is_player() or not b.is_open:
+		return
+	var pending: Array = b.ai.get("pending_buy", [])
+	b.ai["pending_buy"] = []
+	if pending.is_empty():
+		return
+	var budget := int(b.cash() * float(b.ai.get("budget_share", 0.7)))
+	var freight_paid: Dictionary = {}
+	var bought := false
+	for item in pending:
+		var sid := str(item["supplier"])
+		var s := c.get_supplier(sid)
+		var pid := str(item["product_id"])
+		if s == null or not s.sells(pid):
+			continue
+		var packs := mini(int(item["packs"]), int(s.items[pid]["stock"]))
+		if packs <= 0:
+			continue
+		var q := PurchaseService.quote(c, b.id, sid, pid, packs)
+		if not q["ok"] or int(q["total"]) + (0 if freight_paid.has(sid) else s.delivery_fee) > budget:
+			continue
+		var r := PurchaseService.buy(c, b.id, sid, pid, packs, "frete", not freight_paid.has(sid))
+		if r["ok"]:
+			budget -= int(r["total"]) + int(r["freight"])
+			freight_paid[sid] = true
+			bought = true
+	if bought:
+		reprice(c, b)
+		_choose_display(c, b)
+
+
 static func morning(c: Campaign, b: Business) -> void:
 	if not b.active or b.is_player():
 		return
@@ -42,18 +79,31 @@ static func morning(c: Campaign, b: Business) -> void:
 		var score: float = (unit_cost * markup - unit_cost) * minf(expected, float(pd.pack * packs)) * pd.demand
 		plans.append({"product": pd, "supplier": sup.id, "packs": packs, "score": score, "total": q["total"]})
 	plans.sort_custom(func(a: Dictionary, x: Dictionary) -> bool: return float(a["score"]) > float(x["score"]))
-	# 3. Executa as melhores ações viáveis dentro do orçamento (um frete por fornecedor)
+	# 3. Executa as melhores ações viáveis dentro do orçamento (um frete por fornecedor).
+	# GD-05: às 05:00 cada concorrente leva no máximo FIRST_PASS_SHARE do que o fornecedor tem
+	# de cada produto; o resto do pedido fica para as 06:00. Quem chega cedo à CEASA (o
+	# jogador) ainda encontra mercadoria em dia de quebra de safra.
 	var freight_paid: Dictionary = {}
+	var pending: Array = []
 	for plan in plans:
 		var sid: String = plan["supplier"]
 		var s := c.get_supplier(sid)
+		var pid := (plan["product"] as ProductDef).id
 		var freight := 0 if freight_paid.has(sid) else s.delivery_fee
 		if int(plan["total"]) + freight > budget:
 			continue
-		var r := PurchaseService.buy(c, b.id, sid, (plan["product"] as ProductDef).id, plan["packs"], "frete", not freight_paid.has(sid))
+		var packs: int = plan["packs"]
+		var cap := int(floor(int(s.items[pid]["stock"]) * FIRST_PASS_SHARE))
+		var now_packs := mini(packs, maxi(cap, 0))
+		if packs - now_packs > 0:
+			pending.append({"supplier": sid, "product_id": pid, "packs": packs - now_packs})
+		if now_packs <= 0:
+			continue
+		var r := PurchaseService.buy(c, b.id, sid, pid, now_packs, "frete", not freight_paid.has(sid))
 		if r["ok"]:
 			budget -= int(r["total"]) + int(r["freight"])
 			freight_paid[sid] = true
+	b.ai["pending_buy"] = pending
 	reprice(c, b)
 	_choose_display(c, b)
 	b.xepa = false

@@ -1,0 +1,71 @@
+# QA-04: roda a suíte headless do Godot a cada push e pull request.
+# Os testes longos de balanceamento (roi_test, sink_test, balance_sim) rodam toda noite
+# e também podem ser disparados à mão (aba Actions → Testes → Run workflow).
+name: Testes
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 6 * * *"   # 03:00 em Brasília
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: "4.7.2"
+
+jobs:
+  rapidos:
+    name: Suíte rápida
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Baixar Godot ${{ env.GODOT_VERSION }}
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" godot
+          chmod +x godot
+      - name: Importar o projeto (gera o cache de classes)
+        run: ./godot --headless --path . --import || true
+      - name: Testes de regras (run_tests)
+        run: ./godot --headless --path . -s res://tests/run_tests.gd
+      - name: Regressão com a cena real
+        run: ./godot --headless --fixed-fps 60 --path . -s res://tests/regression_test.gd
+      - name: Fumaça (6 dias com cena e interface)
+        run: ./godot --headless --fixed-fps 60 --path . -s res://tests/smoke_test.gd
+      - name: Fidelidade simulação × jogo real
+        run: ./godot --headless --path . -s res://tests/fidelity_test.gd
+      - name: Curva de preço
+        run: ./godot --headless --path . -s res://tests/price_curve_test.gd
+
+  balanceamento:
+    name: Balanceamento (noturno)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Baixar Godot ${{ env.GODOT_VERSION }}
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" godot
+          chmod +x godot
+      - name: Importar o projeto
+        run: ./godot --headless --path . --import || true
+      - name: Retorno dos investimentos e estratégias (roi_test)
+        run: ./godot --headless --path . -s res://tests/roi_test.gd
+      - name: Caixa parado (sink_test)
+        run: ./godot --headless --path . -s res://tests/sink_test.gd
+      - name: Simulação por dificuldade
+        run: |
+          for d in tranquilo normal dificil; do
+            ./godot --headless --path . -s res://tests/balance_sim.gd -- 20 $d
+          done
+      - name: Guardar os CSVs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: balanceamento
+          path: ~/.local/share/godot/app_userdata/Feira Livre Tycoon/*.csv

@@ -99,7 +99,11 @@ func is_feira_open() -> bool:
 
 func carry_capacity() -> float:
 	var base := float(cfg("base_carry_capacity", 80.0))
-	return base * 2.0 if player_business().has_upgrade("carrinho") else base
+	var cap := base * 2.0 if player_business().has_upgrade("carrinho") else base
+	# ECO-07: com a Kombi, a compra da madrugada vai no carro (cabe bem mais que no carrinho).
+	if ExpansionService.has_kombi(player_business()):
+		cap += float(cfg("kombi_capacity", 300.0))
+	return cap
 
 
 func hired_by(business_id: String) -> Array[Employee]:

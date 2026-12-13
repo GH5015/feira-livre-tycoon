@@ -16,7 +16,7 @@ func _initialize() -> void:
 		"test_market_share", "test_demand_reacts_to_price", "test_ai_restocks_and_prices",
 		"test_freight_delivery_arrives", "test_day_close_report", "test_save_load_roundtrip",
 		"test_simulated_week", "test_debt_payment_and_quests", "test_epilogue_and_vertice_retreat", "test_ai_invests_and_price_war",
-		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty",
+		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty", "test_no_arbitrage", "test_ai_fair_share", "test_branch_economy",
 	]
 	for t in tests:
 		_current = t
@@ -864,3 +864,108 @@ func test_difficulty() -> void:
 		var c2 := Campaign.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())), c.catalog, c.config, c.profiles)
 		check(c2.cfg("starting_debt") == c.cfg("starting_debt") and str(c2.flags["difficulty"]) == id, "%s: dificuldade sobrevive ao salvar/carregar" % id)
 	check(int(debts["tranquilo"]) < int(debts["normal"]) and int(debts["normal"]) < int(debts["dificil"]), "dívida cresce com a dificuldade")
+
+
+# ECO-09: nenhuma combinação dos sistemas financeiros dá lucro sem vender mercadoria.
+func test_no_arbitrage() -> void:
+	var c := new_campaign(4242)
+	var pb := c.player_business()
+	pb.reputation = 60.0
+	pb.ledger.post(c.now, "aporte teste", [{"account": "caixa", "debit": 300000}, {"account": "capital", "credit": 300000}])
+	var pl0 := int(pb.ledger.balance_sheet()["patrimonio_liquido"])
+	# Microcrédito inteiro aplicado na cooperativa, pago em dia com o resgate.
+	check(CreditService.take_micro(c, pb.id, 200000).get("ok", false), "pegou microcrédito")
+	CreditService.deposit(c, pb.id, 200000)
+	for d in range(28):
+		CreditService.micro_day(c, pb)
+		CreditService.savings_day(c, pb)
+		if not pb.micro.is_empty() and int(pb.micro.get("next_due", 0)) == c.day() + 1:
+			CreditService.withdraw(c, pb.id, int(pb.micro["installment"]))
+		c.now += Clock.MINUTES_PER_DAY
+	CreditService.withdraw(c, pb.id, pb.ledger.balance("aplicacao"))
+	CreditService.pay_micro(c, pb.id, pb.ledger.balance("microcredito"))
+	var pl1 := int(pb.ledger.balance_sheet()["patrimonio_liquido"])
+	check(pl1 < pl0, "microcrédito aplicado na cooperativa dá prejuízo (%s)" % Money.fmt(pl1 - pl0))
+	# Comprar e revender uma melhoria no mesmo dia perde dinheiro.
+	var cash0 := pb.cash()
+	BusinessService.buy_upgrade(c, pb.id, "megafone")
+	FinanceService.sell_upgrade(c, pb.id, "megafone")
+	check(pb.cash() < cash0, "comprar e revender melhoria perde %s" % Money.fmt(cash0 - pb.cash()))
+	# Atrasar a parcela da dívida custa mais que o rendimento da aplicação no mesmo período.
+	var late_fee := float(c.cfg("late_fee", 0.02)) + float(c.cfg("loan_daily_rate", 0.004)) * float(c.cfg("loan_installment_every", 5))
+	var savings := float(c.cfg("savings_daily_rate", 0.0005)) * float(c.cfg("loan_installment_every", 5))
+	check(late_fee > savings, "atrasar parcela (%.1f%%) custa mais que aplicar o dinheiro (%.2f%%)" % [late_fee * 100.0, savings * 100.0])
+	check(float(c.cfg("micro_daily_rate", 0.002)) > float(c.cfg("savings_daily_rate", 0.0005)), "juro do microcrédito acima do rendimento da aplicação")
+	check(consistent(c), "contabilidade fecha depois das tentativas de arbitragem")
+
+
+# GD-05: às 05:00 a IA não esvazia o fornecedor; o resto do pedido fica para as 06:00.
+func test_ai_fair_share() -> void:
+	var c := new_campaign(777)
+	var jorge := c.get_business("seu_jorge")
+	var s := c.get_supplier("tonhao")
+	s.items["tomate"]["stock"] = 5   # quebra de safra: pouco tomate na CEASA
+	jorge.ai["last_sold"] = {"tomate": 90}
+	jorge.ledger.post(c.now, "aporte teste", [{"account": "caixa", "debit": 500000}, {"account": "capital", "credit": 500000}])
+	CompetitorAI.morning(c, jorge)
+	check(int(s.items["tomate"]["stock"]) >= 3, "às 05:00 o Seu Jorge deixou %d de 5 caixas de tomate na CEASA" % int(s.items["tomate"]["stock"]))
+	var pending: Array = jorge.ai.get("pending_buy", [])
+	check(not pending.is_empty(), "o resto do pedido ficou para as 06:00")
+	s.items["tomate"]["stock"] = 0   # o jogador madrugou e levou o resto
+	CompetitorAI.second_pass(c, jorge)
+	check(int(s.items["tomate"]["stock"]) == 0 and (jorge.ai.get("pending_buy", []) as Array).is_empty(), "às 06:00 a IA só compra o que sobrou")
+	check(consistent(c), "contabilidade fecha com a compra em duas etapas")
+
+
+# ECO-07: a banca 2 bem abastecida e com ajudante vende mais do que custa; o resultado do dia
+# fica registrado para o jogador.
+func test_branch_economy() -> void:
+	var c := new_campaign(31337)
+	var pb := c.player_business()
+	pb.ledger.post(c.now, "aporte teste", [{"account": "caixa", "debit": 800000}, {"account": "capital", "credit": 800000}])
+	ExpansionService.buy_kombi(c, pb.id)
+	check(c.carry_capacity() >= float(c.cfg("base_carry_capacity", 80.0)) + 300.0, "com a Kombi cabe bem mais na compra (%.0f kg)" % c.carry_capacity())
+	ExpansionService.open_branch(c, pb.id)
+	var emp_id := ""
+	for id in c.employees:
+		if not (c.employees[id] as Employee).is_hired():
+			emp_id = id
+			break
+	BusinessService.hire(c, pb.id, emp_id)
+	ExpansionService.assign(c, pb.id, emp_id, true)
+	(c.employees[emp_id] as Employee).present_today = true
+	var total_result := 0
+	for d in range(5):
+		for pid in ["tomate", "banana", "batata", "cebola", "laranja", "feijao"]:
+			var need := 12 - pb.inventory.qty(pid, "banca2")
+			if need > 4:
+				PurchaseService.buy(c, pb.id, "tonhao", pid, 1, "carry")
+		BusinessService.unload_cart(c, pb.id)
+		for pid in ["tomate", "banana", "batata", "cebola", "laranja", "feijao"]:
+			ExpansionService.send_stock(c, pb.id, pid, 12 - pb.inventory.qty(pid, "banca2"))
+		c.now = Clock.day_start(c.day()) + 780
+		if d == 0:
+			pb.prices.erase("feijao")
+			check(pb.price_of("feijao", 0.0) == 0 and ExpansionService.branch_price(c, pb, "feijao") > 0, "produto só da banca 2 sai pelo preço sugerido")
+		ExpansionService.run_branch_day(c, pb)
+		ExpansionService.branch_costs(c, pb)
+		total_result += int((ExpansionService.branch(pb)["last"] as Dictionary).get("result", 0))
+		c.now = Clock.day_start(c.day() + 1) + 300
+	check(total_result > 0, "5 dias de banca 2 abastecida: resultado %s (venda − mercadoria − taxa − combustível − salário)" % Money.fmt(total_result))
+	check(consistent(c), "contabilidade fecha com a banca 2")
+	# Saída de emergência: vender a Kombi fecha a banca 2 e devolve a mercadoria para a principal.
+	var left_there := 0
+	for pid in pb.inventory.products_in("banca2"):
+		left_there += pb.inventory.qty(pid, "banca2")
+	var here0 := 0
+	for pid in pb.inventory.products_in("banca"):
+		here0 += pb.inventory.qty(pid, "banca")
+	var cash0 := pb.cash()
+	var sk := ExpansionService.sell_kombi(c, pb.id)
+	var here1 := 0
+	for pid in pb.inventory.products_in("banca"):
+		here1 += pb.inventory.qty(pid, "banca")
+	check(sk.get("ok", false) and pb.cash() == cash0 + int(sk["price"]) and int(sk["price"]) > 0, "vendeu a Kombi por %s" % Money.fmt(int(sk.get("price", 0))))
+	check(not ExpansionService.has_kombi(pb) and ExpansionService.branch(pb).is_empty() and here1 == here0 + left_there, "sem Kombi a banca 2 fecha e a mercadoria volta (%d unidades)" % left_there)
+	check((c.employees[emp_id] as Employee).assignment == "", "ajudante da banca 2 volta para a principal")
+	check(consistent(c), "contabilidade fecha depois da venda da Kombi")

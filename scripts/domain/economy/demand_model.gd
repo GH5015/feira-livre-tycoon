@@ -62,7 +62,10 @@ static func evaluate(c: Campaign, shopper: Dictionary, b: Business, product_id: 
 	if b.attraction_until > c.now:
 		utility += 0.2 if not b.has_upgrade("megafone") else 0.3
 	if b.has_upgrade("toldo"):
-		utility += 0.06
+		utility += 0.1
+	# ECO-07: quem ouviu o anúncio na rádio procura a banca anunciada (não só traz gente à feira).
+	if b.is_player() and ExpansionService.ad_active(c, b):
+		utility += float(ExpansionService.ADS["radio"]["pull"])
 	utility -= queue_len * 0.04
 	utility += float(shopper.get("noise", 0.0))
 	# ECO-03: aceitar o preço é uma probabilidade que cai suavemente em volta da disposição
