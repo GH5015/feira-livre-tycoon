@@ -15,6 +15,9 @@ var _keys: Label
 var _bar: ProgressBar
 var _ok_btn: Button
 var _skip_btn: Button
+var _fold_btn: Button
+var _body: Array[Control] = []   ## some quando recolhido (REF-20)
+var collapsed := false
 
 
 func _ready() -> void:
@@ -28,6 +31,9 @@ func _ready() -> void:
 	_head = UIKit.label("", 16, UIKit.WOOD_DARK, true)
 	_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(_head)
+	_fold_btn = UIKit.button("-", toggle_collapsed)
+	_fold_btn.custom_minimum_size.x = 34
+	top.add_child(_fold_btn)
 	var off := UIKit.button("Desligar", _turn_off)
 	off.tooltip_text = "Desliga o tutorial (pode religar no menu de pausa)."
 	top.add_child(off)
@@ -44,6 +50,8 @@ func _ready() -> void:
 	v.add_child(_bar)
 	var row := UIKit.hbox(10)
 	v.add_child(row)
+	_body.append(_bar)
+	_body.append(row)
 	_icon = UIKit.icon("star", 4)
 	_icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	row.add_child(_icon)
@@ -55,6 +63,7 @@ func _ready() -> void:
 	tv.add_child(_text)
 	var foot := UIKit.hbox(8)
 	v.add_child(foot)
+	_body.append(foot)
 	_keys = UIKit.label("", 16, Color("#7a3a06"), true)
 	_keys.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot.add_child(_keys)
@@ -121,9 +130,19 @@ func _refresh() -> void:
 	if not visible:
 		return
 	var i := Tutorial.step_index(c)
+	if i != _shown_step:
+		collapsed = false   # passo novo sempre aparece inteiro
 	_shown_step = i
 	var st := Tutorial.current(c)
-	_head.text = "Caderno da Cida · passo %d de %d" % [i + 1, Tutorial.STEPS.size()]
+	if collapsed:
+		_head.text = "Cida %d/%d: %s" % [i + 1, Tutorial.STEPS.size(), str(st["title"])]
+	else:
+		_head.text = "Caderno da Cida · passo %d de %d" % [i + 1, Tutorial.STEPS.size()]
+	for n in _body:
+		n.visible = not collapsed
+	_fold_btn.text = "+" if collapsed else "-"
+	_fold_btn.tooltip_text = "Mostrar o passo inteiro" if collapsed else "Recolher o caderno numa linha"
+	custom_minimum_size.x = 0.0 if collapsed else 470.0
 	_bar.value = i
 	_icon.texture = Art.icon(str(st["icon"]))
 	_title.text = str(st["title"])
@@ -134,6 +153,12 @@ func _refresh() -> void:
 	_ok_btn.visible = info
 	_skip_btn.visible = not info
 	reset_size()
+
+
+## REF-20: recolhe o caderno numa linha (ou abre de novo).
+func toggle_collapsed() -> void:
+	collapsed = not collapsed
+	_refresh()
 
 
 func _skip() -> void:

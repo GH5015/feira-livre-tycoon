@@ -122,6 +122,7 @@ func choose(c: Campaign, stalls: Array) -> Dictionary:
 
 
 var _noted: Dictionary = {}   ## UX-06: cada freguês conta uma vez por produto e banca
+var missed_here := ""          ## REF-22: último produto que faltou na banca do jogador (para o balão)
 
 
 func _note_missed(c: Campaign, b: Business, pid: String, why: String) -> void:
@@ -132,6 +133,7 @@ func _note_missed(c: Campaign, b: Business, pid: String, why: String) -> void:
 		return
 	_noted[key] = true
 	ShoppingService.note_missed(c, b.id, pid, why)
+	missed_here = pid
 
 
 ## Escolha logit (ECO-03): a banca com mais utilidade atrai mais, mas não todo mundo —

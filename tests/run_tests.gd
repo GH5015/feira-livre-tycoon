@@ -16,7 +16,7 @@ func _initialize() -> void:
 		"test_market_share", "test_demand_reacts_to_price", "test_ai_restocks_and_prices",
 		"test_freight_delivery_arrives", "test_day_close_report", "test_save_load_roundtrip",
 		"test_simulated_week", "test_debt_payment_and_quests", "test_epilogue_and_vertice_retreat", "test_ai_invests_and_price_war",
-		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty", "test_no_arbitrage", "test_ai_fair_share", "test_branch_economy", "test_phase4",
+		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty", "test_no_arbitrage", "test_ai_fair_share", "test_branch_economy", "test_phase4", "test_customer_lines",
 	]
 	for t in tests:
 		_current = t
@@ -972,6 +972,34 @@ func test_branch_economy() -> void:
 
 
 ## Fase 4: regra de pechincha (GD-13), metas da região (GD-11) e lições da Cida (GD-10).
+func test_customer_lines() -> void:
+	# REF-22: a fala de preço cita o concorrente mais barato de verdade
+	var c := new_campaign(2222)
+	var pb := c.player_business()
+	var jorge := c.get_business("seu_jorge")
+	for b in [pb, jorge]:
+		var r := PurchaseService.buy(c, b.id, "tonhao", "tomate", 1, "carry")
+		check(r["ok"], "compra de tomate para %s" % b.id)
+		BusinessService.unload_cart(c, b.id)
+		b.is_open = true
+	pb.prices["tomate"] = 1090
+	jorge.prices["tomate"] = 780
+	var others: Array = []
+	for id in c.business_order:
+		others.append(c.get_business(id))
+	var best := CustomerLines.cheapest_rival(c, "tomate", 1090, pb, others)
+	check(not best.is_empty() and best["business"] == jorge and int(best["price"]) == 780, "concorrente mais barato é o Seu Jorge a R$ 7,80")
+	var line := CustomerLines.price_complaint(c, "tomate", 1090, pb, others)
+	check(line.contains(Money.fmt(1090)) and line.contains(Money.fmt(780)) and line.contains("Seu Jorge"), "fala cita os dois preços e quem vende: %s" % line)
+	check(not CustomerLines.price_complaint(c, "tomate", 780, jorge, others).contains("Com "), "na banca concorrente a fala não compara")
+	jorge.prices["tomate"] = 1200
+	check(CustomerLines.price_complaint(c, "tomate", 1090, pb, others).ends_with("Tá caro, hein!"), "sem concorrente mais barato a fala é só o preço")
+	check(CustomerLines.owner_ref(c.get_business("emporio_fatima")) == "a Dona Fátima", "artigo da Dona Fátima")
+	check(CustomerLines.owner_ref(pb) == "", "a banca do jogador não tem dono citado")
+	check(CustomerLines.missing(c, "alface", pb).contains(pb.name), "falta cita a banca")
+	check(CustomerLines.quality_complaint(c, "tomate").contains("tomate"), "qualidade cita o produto")
+
+
 func test_phase4() -> void:
 	# GD-13
 	check(CustomerMind.auto_choice(0, 900, 1000, "dona_maria") == "", "regra 0: sempre pergunta")

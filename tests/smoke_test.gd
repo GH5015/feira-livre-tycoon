@@ -52,6 +52,25 @@ func _process(_delta: float) -> bool:
 				ui.open_panel("supplier", {"supplier_id": "tonhao", "in_person": true})
 				ui.current_panel.refresh()
 				ui.close_panel()
+				# REF-18: cada botão do rodapé abre e fecha o seu painel só com o mouse
+				for id in ["finance", "inventory", "employees", "suppliers", "market", "upgrades", "quests", "help"]:
+					(ui.dock_buttons[id] as Button).pressed.emit()
+					if ui.current_panel == null:
+						errors.append("botão %s não abriu o painel" % id)
+					(ui.dock_buttons[id] as Button).pressed.emit()
+					if ui.current_panel != null:
+						errors.append("botão %s não fechou o painel" % id)
+				# REF-20: caderno e missões recolhem e voltam
+				ui.tutorial_panel._refresh()   # passo atual já mostrado (passo novo reabre o caderno de propósito)
+				ui.tutorial_panel.toggle_collapsed()
+				if not ui.tutorial_panel.collapsed:
+					errors.append("caderno não recolheu")
+				ui.tutorial_panel.toggle_collapsed()
+				ui.tracker_open = false
+				ui._refresh_tracker()
+				ui._refresh_tracker(true)
+				if not ui.tracker_open:
+					errors.append("missões não abriram com missão nova")
 				game.set_speed(4)
 				step = 1
 		1:

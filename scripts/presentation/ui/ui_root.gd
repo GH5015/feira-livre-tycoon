@@ -29,6 +29,23 @@ var prompt_label: Label
 var status_label: Label
 var tutorial_panel: TutorialPanel
 var tracker: VBoxContainer
+var tracker_panel: PanelContainer
+var tracker_open := false          ## REF-20: missões com descrição (aberto) ou só títulos
+var dock: HBoxContainer
+var dock_buttons: Dictionary = {}  ## id -> Button (REF-18)
+
+## REF-18: [id, ícone, nome, tecla]. O id é o painel (ou "pregao"/"upgrades").
+const DOCK := [
+	["pregao", "megaphone", "Pregão", "G"],
+	["finance", "cash", "Finanças", "F"],
+	["inventory", "crate", "Estoque", "I"],
+	["employees", "person", "Ajudantes", "H"],
+	["suppliers", "truck", "Fornecedores", "P"],
+	["market", "share", "Concorrência", "M"],
+	["upgrades", "hammer", "Melhorias", "B"],
+	["quests", "pin", "Missões", "J"],
+	["help", "help", "Ajuda", "F1"],
+]
 var toasts: VBoxContainer
 var panel_layer: Control
 var current_panel: GameWindow = null
@@ -195,18 +212,31 @@ func _build_hud() -> void:
 	tutorial_panel.position = Vector2(16, 128)
 	hud.add_child(tutorial_panel)
 
-	var hints := UIKit.shadow(UIKit.label("E interagir · G pregão · F finanças · I estoque · H funcionários · P fornecedores · M concorrência · B melhorias · J missões · F1 ajuda", 16, Color("#fff6e0")))
-	hints.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	hints.position = Vector2(16, -36)
-	hud.add_child(hints)
+	# REF-18: os painéis abrem pelo mouse também (antes a linha de atalhos era só texto).
+	dock = UIKit.hbox(6)
+	dock.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	dock.offset_left = 16
+	dock.offset_top = -58
+	dock.offset_bottom = -10
+	dock.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(dock)
+	for d in DOCK:
+		var entry: Array = d
+		var cb := func() -> void: _dock_pressed(str(entry[0]))
+		var btn := UIKit.icon_button(str(entry[1]), "%s [%s]" % [entry[2], entry[3]], cb)
+		btn.tooltip_text = "%s (tecla %s)" % [entry[2], entry[3]]
+		dock.add_child(btn)
+		dock_buttons[str(entry[0])] = btn
 
 	var tp := PanelContainer.new()
 	tp.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	tp.position = Vector2(-440, 96)
-	tp.custom_minimum_size = Vector2(420, 0)
+	tp.position = Vector2(-400, 96)
+	tp.custom_minimum_size = Vector2(380, 0)
 	tp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tp.modulate = Color(1, 1, 1, 0.94)
 	hud.add_child(tp)
+	tracker_panel = tp
 	tracker = UIKit.vbox(2)
 	tp.add_child(tracker)
 
@@ -287,6 +317,7 @@ func _update_hud() -> void:
 		st = "⏸ PAUSADO  ·  " + st
 	status_label.text = st
 	var busy := current_panel != null or not dialogue_current.is_empty() or paused_menu
+	tracker_panel.visible = current_panel == null   # REF-20: o painel aberto fica com a tela
 	if not busy and world and world.player and world.player.current_target and is_instance_valid(world.player.current_target):
 		var txt := str(world.player.current_target.get_interact_label())
 		if prompt_label.text != txt:
@@ -299,14 +330,30 @@ func _update_hud() -> void:
 		prompt_box.visible = false
 
 
-func _refresh_tracker() -> void:
+## REF-20: recolhido mostra só os títulos; aberto mostra o que fazer em cada missão.
+## `open_now`: missão nova ou concluída abre a lista para o jogador ver a mudança.
+func _refresh_tracker(open_now: bool = false) -> void:
+	if open_now:
+		tracker_open = true
 	UIKit.clear(tracker)
-	tracker.add_child(UIKit.icon_label("pin", "Missões (J)", 16, UIKit.WOOD_DARK, true, 2))
+	var head := UIKit.hbox(8)
+	var title := UIKit.icon_label("pin", "Missões (J)", 16, UIKit.WOOD_DARK, true, 2)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var tb := UIKit.button("-" if tracker_open else "+", func() -> void:
+		tracker_open = not tracker_open
+		_refresh_tracker())
+	tb.custom_minimum_size.x = 34
+	tb.tooltip_text = "Recolher as descrições" if tracker_open else "Mostrar o que fazer em cada missão"
+	head.add_child(tb)
+	tracker.add_child(head)
 	for id in Game.campaign.quests.get("active", []):
 		var q: Dictionary = QuestService.QUESTS[id]
 		tracker.add_child(UIKit.label(("★ " if q.get("main", false) else "● ") + str(q["title"]), 16, UIKit.BLUE, true))
-		var d := UIKit.wrap_label(str(q["desc"]), 16, UIKit.INK, 380)
-		tracker.add_child(d)
+		if tracker_open:
+			tracker.add_child(UIKit.wrap_label(str(q["desc"]), 16, UIKit.INK, 350))
+	if tracker_panel:
+		tracker_panel.reset_size()
 
 
 const TOAST_ICONS := {"ok": "check", "error": "cross", "warn": "alert", "story": "booklet", "info": "pin"}
@@ -640,7 +687,7 @@ func _on_game_event(type: String, data: Dictionary) -> void:
 	match type:
 		"QUEST_UPDATED":
 			_toast("Missão concluída: %s" % data.get("title", ""), "ok")
-			_refresh_tracker()
+			_refresh_tracker(true)
 		"DAY_ENDED":
 			if bool(Sfx.prefs.get("playtest_log", false)):
 				PlaytestLog.append(c, "dia", data)
@@ -699,7 +746,7 @@ func _on_game_event(type: String, data: Dictionary) -> void:
 			if bool(Sfx.prefs.get("playtest_log", false)) and str(data.get("id", "")) in ["victory", "victory_partial", "epilogue", "region_complete"]:
 				PlaytestLog.append(c, "capitulo")
 			_story(str(data.get("id", "")), data)
-			_refresh_tracker()
+			_refresh_tracker(true)
 		"GAME_OVER":
 			if bool(Sfx.prefs.get("playtest_log", false)):
 				PlaytestLog.append(c, "fim")
@@ -1390,6 +1437,22 @@ func _meta_text(m: Dictionary) -> String:
 
 
 # ================================================================== teclado
+
+## Clique num botão do rodapé: o mesmo que a tecla de atalho.
+func _dock_pressed(id: String) -> void:
+	if in_menu or ended or paused_menu or not dialogue_current.is_empty() or not haggle_current.is_empty():
+		return
+	if confirm_layer and is_instance_valid(confirm_layer):
+		return
+	match id:
+		"pregao":
+			if current_panel == null:
+				_pregao()
+		"upgrades":
+			_toggle("stall", {"tab": 1})
+		_:
+			_toggle(id)
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if confirm_layer and is_instance_valid(confirm_layer) and event is InputEventKey and event.pressed and event.is_action("cancel"):

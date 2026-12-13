@@ -114,6 +114,9 @@ func _give_up_stall(reason: String) -> void:
 	stall = null
 	state = S.WALK
 	choose_next()
+	# REF-22: diz por que desistiu (depois de escolher, para o balão não ser trocado pelo pensamento).
+	if _fx.randf() < 0.7:
+		_say_one(CustomerLines.NOBODY_GIVE_UP if reason == "sem_atendimento" else CustomerLines.QUEUE_GIVE_UP)
 
 
 ## Escolhe o próximo item e a melhor banca para ele (decisão na CustomerMind).
@@ -125,12 +128,18 @@ func choose_next() -> void:
 		options.append({"business": view.business(), "queue": view.queue_length()})
 		by_id[view.business_id] = view
 	var pick := mind.choose(Game.campaign, options)
+	var missed := mind.missed_here
+	mind.missed_here = ""
+	if missed != "" and _fx.randf() < 0.5:
+		say(CustomerLines.missing(Game.campaign, missed, Game.campaign.player_business()), 2.6)
 	if pick.is_empty():
 		leave()
 		return
 	stall = by_id[pick["business_id"]]
 	state = S.TO_STALL
-	if _fx.randf() < 0.5:
+	if bubble_text != "" and Time.get_ticks_msec() / 1000.0 < bubble_until:
+		pass   # já está falando (REF-22): não troca o balão pelo pensamento
+	elif _fx.randf() < 0.5:
 		think(str(pick["product_id"]), "", 1.8)
 	path = mind.approach_path(stall.front_pos())
 
@@ -184,13 +193,22 @@ func _react(act: Dictionary) -> void:
 	var pid := str(act.get("product_id", ""))
 	match str(act["kind"]):
 		"reject_quality":
-			if _fx.randf() < 0.5:
-				_say_one(["Tá murcho isso aí...", "Já viu dias melhores, hein?"])
+			if _fx.randf() < 0.55:
+				say(CustomerLines.quality_complaint(Game.campaign, pid), 2.6)
 			else:
 				think(pid, "angry")
 		"reject_price":
-			if _fx.randf() < 0.45:
-				_say_one(["Tá caro, hein!", "Vou ver ali do lado.", "Nossa, que preço!"])
+			if _fx.randf() < 0.6 and stall and is_instance_valid(stall):
+				# REF-22: diz o preço e, na banca do jogador, quem vende mais barato.
+				var here: Business = stall.business()
+				var others: Array = []
+				for sv in world.economic_stalls():
+					others.append((sv as StallView).business())
+				var price := here.price_of(pid, Game.campaign.xepa_discount()) if here else 0
+				if price > 0:
+					say(CustomerLines.price_complaint(Game.campaign, pid, price, here, others), 2.8)
+				else:
+					think(pid, "pricey")
 			else:
 				think(pid, "pricey")
 		"bought":
