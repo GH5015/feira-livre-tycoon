@@ -66,6 +66,19 @@ static func lost_customer(c: Campaign, business_id: String, reason: String) -> v
 		b.reputation = clampf(b.reputation - 0.25, 0.0, 100.0)
 
 
+## UX-06: demanda não atendida por produto na banca do jogador.
+## why: "falta" (queria e a banca não tinha), "caro" (recusou o preço) ou "qualidade".
+static func note_missed(c: Campaign, business_id: String, product_id: String, why: String) -> void:
+	var b := c.get_business(business_id)
+	if b == null or not b.is_player():
+		return
+	var m: Dictionary = b.day_stats.get("missed", {})
+	var row: Dictionary = m.get(product_id, {})
+	row[why] = int(row.get(why, 0)) + 1
+	m[product_id] = row
+	b.day_stats["missed"] = m
+
+
 static func served(c: Campaign, business_id: String) -> void:
 	var b := c.get_business(business_id)
 	if b:

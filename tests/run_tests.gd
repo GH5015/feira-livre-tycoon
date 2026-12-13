@@ -16,7 +16,7 @@ func _initialize() -> void:
 		"test_market_share", "test_demand_reacts_to_price", "test_ai_restocks_and_prices",
 		"test_freight_delivery_arrives", "test_day_close_report", "test_save_load_roundtrip",
 		"test_simulated_week", "test_debt_payment_and_quests", "test_epilogue_and_vertice_retreat", "test_ai_invests_and_price_war",
-		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty", "test_no_arbitrage", "test_ai_fair_share", "test_branch_economy",
+		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty", "test_no_arbitrage", "test_ai_fair_share", "test_branch_economy", "test_phase4",
 	]
 	for t in tests:
 		_current = t
@@ -969,3 +969,70 @@ func test_branch_economy() -> void:
 	check(not ExpansionService.has_kombi(pb) and ExpansionService.branch(pb).is_empty() and here1 == here0 + left_there, "sem Kombi a banca 2 fecha e a mercadoria volta (%d unidades)" % left_there)
 	check((c.employees[emp_id] as Employee).assignment == "", "ajudante da banca 2 volta para a principal")
 	check(consistent(c), "contabilidade fecha depois da venda da Kombi")
+
+
+## Fase 4: regra de pechincha (GD-13), metas da região (GD-11) e lições da Cida (GD-10).
+func test_phase4() -> void:
+	# GD-13
+	check(CustomerMind.auto_choice(0, 900, 1000, "dona_maria") == "", "regra 0: sempre pergunta")
+	check(CustomerMind.auto_choice(10, 920, 1000, "dona_maria") == "accept", "8% de desconto com limite 10%: aceita")
+	check(CustomerMind.auto_choice(10, 800, 1000, "dona_maria") == "counter", "20% com limite 10%: meio a meio")
+	check(CustomerMind.auto_choice(15, 950, 1000, "chef_renata") == "", "Chef Renata sempre fala com o jogador")
+	var c := new_campaign(4242)
+	var pb := c.player_business()
+	pb.auto_haggle = 10
+	var c2 := Campaign.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())), c.catalog, c.config, c.profiles)
+	check(c2.player_business().auto_haggle == 10, "regra de pechincha vai no save")
+	# Com a regra ligada, a simulação não pergunta pechincha nenhuma ao jogador.
+	var sim := FeiraSim.new(c, FeiraBot.new("cauteloso"))
+	pb.auto_haggle = 15
+	for i in range(8):
+		sim.run_day()
+	# Só a Chef Renata (freguesa especial) continua pedindo ao jogador; sem a regra são ~18 por dia.
+	check(sim.haggles <= 20, "com regra de pechincha quase nenhuma vai para o jogador (%d em 8 dias)" % sim.haggles)
+	check(consistent(c), "contas consistentes com pechincha automática")
+	# UX-06: receita por produto bate com a do dia; demanda perdida é registrada
+	var rsum := 0
+	for pid in pb.day_stats.get("sold_revenue", {}):
+		rsum += int(pb.day_stats["sold_revenue"][pid])
+	check(rsum == int(pb.day_stats.get("revenue", 0)), "receita por produto soma a do dia (%d × %d)" % [rsum, int(pb.day_stats.get("revenue", 0))])
+	check(pb.day_stats.get("missed", {}) is Dictionary, "demanda perdida registrada")
+	# UX-02: plano de reposição pelo que vendeu ontem
+	var plan := PurchaseService.restock_plan(c, pb.id, "tonhao")
+	var ok_plan := true
+	for it in plan:
+		ok_plan = ok_plan and int(it["packs"]) > 0 and int(it["total"]) > 0
+	check(ok_plan, "plano de reposição com caixas e preço (%d itens)" % plan.size())
+	# GD-11: o circuito é contado e as metas da região só abrem depois do capítulo
+	var ms: Dictionary = c.flags.get("markets_sold", {})
+	check(ms.size() == 3, "8 dias vendendo passam pelas 3 feiras do circuito (%s)" % str(ms.keys()))
+	check(not QuestService.region_unlocked(c) or bool(c.flags.get("chapter1_complete", false)), "metas da região presas ao capítulo")
+	c.flags["chapter1_complete"] = true
+	QuestService.check(c)
+	check(QuestService.region_done(c, "r_circuito"), "meta do circuito concluída depois do capítulo")
+	check(not QuestService.region_done(c, "r_vertice"), "Vértice ainda não desistiu 3 vezes")
+	for id in QuestService.REGION_ORDER:
+		check(str(QuestService.region_progress(c, id)[2]) != "", "progresso legível de %s" % id)
+	var open := 0
+	for id in QuestService.REGION_ORDER:
+		if not QuestService.region_done(c, id):
+			open += 1
+	check(open >= 3, "depois do epílogo há ao menos 3 metas abertas (%d)" % open)
+	# QA-06: fotografia do registro de playtest (sem gravar arquivo)
+	var snap := PlaytestLog.snapshot(c, "dia", {"share": 0.31, "served": 40, "lost": 5, "dre": {"faturamento": 9000, "resultado": 1200}})
+	check(snap["dia"] == c.day() and snap["sistemas"] is Array and (snap["sistemas"] as Array).has("pechincha_auto") and (snap["sistemas"] as Array).has("circuito"), "registro de playtest lista os sistemas usados (%s)" % str(snap["sistemas"]))
+	check(JSON.parse_string(JSON.stringify(snap)) is Dictionary, "registro vira JSON")
+	# GD-10
+	var c3 := new_campaign(777)
+	check(Lessons.due(c3) == "", "durante o tutorial inicial nenhuma lição aparece")
+	Tutorial.turn_off(c3)
+	c3.flags["days_closed"] = 1
+	var first := Lessons.due(c3)
+	check(first == "juros" or first == "circuito", "primeira lição: juros ou circuito (%s)" % first)
+	Lessons.mark(c3, "juros")
+	Lessons.mark(c3, "circuito")
+	check(Lessons.due(c3) == "", "nada mais no dia 1")
+	c3.player_business().ledger.post(c3.now, "aporte teste", [{"account": "caixa", "debit": 300000}, {"account": "capital", "credit": 300000}])
+	check(Lessons.due(c3) == "kombi", "caixa para a Kombi chama a lição da Kombi (%s)" % Lessons.due(c3))
+	for l in Lessons.LIST:
+		check(str(l.get("action", "")) != "" and (l["pages"] as Array).size() >= 2, "lição %s tem ação concreta" % l["id"])

@@ -40,7 +40,8 @@ var haggle_box: PanelContainer
 var haggle_queue: Array = []
 var haggle_current: Dictionary = {}
 var haggle_left := 0.0                 ## segundos restantes para responder; só corre com o tempo do jogo andando
-const HAGGLE_SECONDS := 9.0
+const HAGGLE_SECONDS := 9.0             ## padrão; o jogador muda em Opções (Sfx.prefs.haggle_time, 0 = sem limite)
+var _lesson_t := 0.0
 var menu_layer: Control
 var in_menu := true
 var paused_menu := false
@@ -56,6 +57,7 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = UIKit.build_theme()
 	add_child(root)
+	get_viewport().size_changed.connect(apply_ui_scale)
 	_build_hud()
 	panel_layer = Control.new()
 	panel_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -72,6 +74,7 @@ func _ready() -> void:
 	EventBus.dialogue_requested.connect(func(d: Dictionary) -> void: show_dialogue(d))
 	EventBus.haggle_requested.connect(_on_haggle)
 	EventBus.game_event.connect(_on_game_event)
+	apply_ui_scale()
 	show_main_menu()
 
 
@@ -229,11 +232,19 @@ func _process(delta: float) -> void:
 		Sfx.set_crowd(crowd)
 	if not haggle_current.is_empty():
 		# Pausado (II, menu, diálogo) o freguês espera: o prazo não corre.
-		if Game.time_scale() > 0.0:
-			haggle_left -= delta
-		(haggle_box.get_meta("timer") as ProgressBar).value = clampf(haggle_left / HAGGLE_SECONDS, 0.0, 1.0) * 100.0
-		if haggle_left <= 0.0:
-			_answer_haggle(false)
+		var limit := _haggle_seconds()
+		var bar := haggle_box.get_meta("timer") as ProgressBar
+		bar.visible = limit > 0.0
+		if limit > 0.0:
+			if Game.time_scale() > 0.0:
+				haggle_left -= delta
+			bar.value = clampf(haggle_left / limit, 0.0, 1.0) * 100.0
+			if haggle_left <= 0.0:
+				_answer_haggle(false)
+	_lesson_t -= delta
+	if _lesson_t <= 0.0:
+		_lesson_t = 1.0
+		_check_lessons()
 	if world and world.player:
 		world.player.input_enabled = current_panel == null and dialogue_current.is_empty() and not paused_menu and not ended
 
@@ -491,6 +502,49 @@ func _end_dialogue(choice: String) -> void:
 
 # ================================================================== pechincha
 
+func _haggle_seconds() -> float:
+	return float(Sfx.prefs.get("haggle_time", HAGGLE_SECONDS))
+
+
+## UX-04: tamanho das janelas e menus (painéis, opções, pausa). O HUD e o mundo não mudam:
+## a barra do topo já ocupa a largura toda (UX-03). Reaplicado quando a janela muda de tamanho.
+func apply_ui_scale() -> void:
+	if root == null or panel_layer == null or menu_layer == null:
+		return
+	var s := clampf(float(Sfx.prefs.get("ui_scale", 1.0)), 0.8, 1.5)
+	var vp := get_viewport().get_visible_rect().size
+	for layer_ctl: Control in [panel_layer, menu_layer]:
+		layer_ctl.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		layer_ctl.position = Vector2.ZERO
+		layer_ctl.scale = Vector2(s, s)
+		layer_ctl.size = vp / s
+	if current_panel and is_instance_valid(current_panel):
+		current_panel.rebuild()
+		current_panel._center.call_deferred()
+
+
+# ================================================================== lições da Cida (GD-10)
+
+func _check_lessons() -> void:
+	var c := Game.campaign
+	if c == null or in_menu or ended or paused_menu or current_panel != null or not dialogue_current.is_empty() \
+			or not haggle_current.is_empty() or confirm_layer != null or not bool(Sfx.prefs.get("lessons", true)):
+		return
+	var id := Lessons.due(c)
+	if id != "":
+		Lessons.mark(c, id)
+		show_lesson(id)
+
+
+func show_lesson(id: String) -> void:
+	var l := Lessons.get_lesson(id)
+	if l.is_empty():
+		return
+	var pages: Array = (l["pages"] as Array).duplicate()
+	pages.append("Para fazer agora: %s" % str(l["action"]))
+	show_dialogue({"speaker": "Dona Cida — %s" % str(l["title"]), "pages": pages})
+
+
 func _build_haggle() -> void:
 	haggle_box = PanelContainer.new()
 	haggle_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -547,7 +601,7 @@ func _next_haggle() -> void:
 		var r: Dictionary = haggle_queue.pop_front()
 		if is_instance_valid(r["agent"]):
 			haggle_current = r
-			haggle_left = HAGGLE_SECONDS
+			haggle_left = _haggle_seconds()
 			var pct := 1.0 - float(r["price"]) / float(r["list_price"])
 			(haggle_box.get_meta("text") as Label).text = "%s quer %d %s de %s.
 \"Faz por %s o %s?\" (plaquinha: %s, desconto de %s)" % [
@@ -566,6 +620,7 @@ func _answer_haggle(choice: Variant) -> void:
 		return
 	if Game.campaign:
 		Game.campaign.flags["tut_haggle"] = true
+		Game.campaign.flags["haggles_answered"] = int(Game.campaign.flags.get("haggles_answered", 0)) + 1
 	if choice is bool:
 		choice = "accept" if choice else "refuse"
 	var a: Node = haggle_current["agent"]
@@ -587,6 +642,8 @@ func _on_game_event(type: String, data: Dictionary) -> void:
 			_toast("Missão concluída: %s" % data.get("title", ""), "ok")
 			_refresh_tracker()
 		"DAY_ENDED":
+			if bool(Sfx.prefs.get("playtest_log", false)):
+				PlaytestLog.append(c, "dia", data)
 			open_panel("report", data)
 		"DAY_STARTED":
 			_refresh_tracker()
@@ -639,9 +696,13 @@ func _on_game_event(type: String, data: Dictionary) -> void:
 		"BUSINESS_CLOSED":
 			_toast("%s fechou as portas (%s)." % [data.get("name", ""), data.get("reason", "")], "story")
 		"STORY":
+			if bool(Sfx.prefs.get("playtest_log", false)) and str(data.get("id", "")) in ["victory", "victory_partial", "epilogue", "region_complete"]:
+				PlaytestLog.append(c, "capitulo")
 			_story(str(data.get("id", "")), data)
 			_refresh_tracker()
 		"GAME_OVER":
+			if bool(Sfx.prefs.get("playtest_log", false)):
+				PlaytestLog.append(c, "fim")
 			_game_over(data)
 
 
@@ -708,10 +769,20 @@ func _story(id: String, data: Dictionary = {}) -> void:
 				"speaker": "Dona Cida",
 				"pages": [
 					"Olha só pra essa banca... toldo, balança, freguesia fiel, dinheiro guardado. E o Vértice longe daqui. Seu avô ia ficar orgulhoso.",
-					"Mas escuta: o Augusto não desistiu do interior. Dizem que ele está comprando os pontos da Feira do Jardim Primavera, do outro lado do rio.",
-					"Quem sabe um dia você não monta a segunda banca por lá? Mas isso... isso é outra história.",
+					"Mas escuta: o Augusto não desistiu da região. Feira tem toda semana no Jardim Aurora e no Conjunto Operário, e ele vai querer as duas.",
+					"Que tal uma Kombi e uma segunda banca tocada por alguém de confiança? As metas da região estão no caderno (J).",
 				],
-				"on_choice": func(_ch: String) -> void: _show_summary("Epílogo concluído — Obrigado por jogar!", "Você completou todo o conteúdo do protótipo 0.1. A campanha continua aberta para jogo livre."),
+				"on_choice": func(_ch: String) -> void: _show_summary("Epílogo concluído", "A Banca da Cida está de pé e o Vértice saiu da Vila Esperança. As metas da região continuam abertas no quadro de missões (J)."),
+			})
+		"region_complete":
+			show_dialogue({
+				"speaker": "Dona Cida",
+				"pages": [
+					"Três feiras, duas bancas, fornecedor que confia na sua palavra e freguês que paga o caderninho. E o Vértice? Desistiu de novo.",
+					"Quando eu comecei, era uma lona e dois caixotes. Hoje o pessoal fala \"a banca da Cida\" do outro lado da cidade.",
+					"Todas as metas da região estão cumpridas. A feira continua — e a banca é sua para fazer crescer do jeito que quiser.",
+				],
+				"on_choice": func(_ch: String) -> void: _show_summary("Referência na região", "Todas as metas da região foram cumpridas. A campanha continua aberta."),
 			})
 
 
@@ -1102,10 +1173,53 @@ func _show_options(on_back: Callable) -> void:
 		fs.text = "Tela cheia" if bool(Sfx.prefs["fullscreen"]) else "Janela")
 	fh.add_child(fs)
 	v.add_child(fh)
-	v.add_child(UIKit.label("As preferências ficam salvas neste computador.", 14, UIKit.MUTED))
+	_option_cycle(v, "Tamanho das janelas", "ui_scale", [[1.0, "100%"], [1.15, "115%"], [1.3, "130%"], [0.9, "90%"]],
+		"Aumenta as janelas (banca, finanças, missões...) e os menus, sem mudar o zoom da feira.", apply_ui_scale)
+	_option_cycle(v, "Tempo para pechinchar", "haggle_time", [[9.0, "9 segundos"], [15.0, "15 segundos"], [25.0, "25 segundos"], [0.0, "Sem limite"]],
+		"Quanto tempo o freguês espera sua resposta (Y/C/N). O tempo só corre com o jogo andando.")
+	_option_cycle(v, "Dicas da Cida", "lessons", [[true, "Ligadas"], [false, "Desligadas"]],
+		"Lições curtas quando um sistema novo fica importante (juros, circuito, fiado, Kombi...). Dá para reler no F1.")
+	_option_cycle(v, "Pausar fora da janela", "pause_unfocused", [[true, "Sim"], [false, "Não"]],
+		"Pausa o jogo quando você troca de janela (Alt+Tab).")
+	_option_cycle(v, "Sincronia vertical (VSync)", "vsync", [[true, "Ligada"], [false, "Desligada"]],
+		"Evita a imagem rasgada. Desligue só se o jogo parecer atrasado.")
+	var ph := UIKit.hbox(12)
+	_option_cycle(v, "Registro de playtest", "playtest_log", [[false, "Desligado"], [true, "Ligado"]],
+		"Grava um resumo de cada dia num arquivo neste computador, para quem está testando o jogo. Nada é enviado pela internet.")
+	ph.add_child(UIKit.button("Abrir pasta do registro", func() -> void: PlaytestLog.open_folder(), 300))
+	v.add_child(ph)
+	v.add_child(UIKit.label("As preferências ficam salvas neste computador e valem na hora.", 14, UIKit.MUTED))
 	v.add_child(UIKit.button("Voltar", func() -> void:
 		UIKit.clear(menu_layer)
 		on_back.call(), 240))
+
+
+## Linha de opção que alterna entre valores fixos. `choices`: [[valor, rótulo], ...].
+func _option_cycle(v: VBoxContainer, label_text: String, key: String, choices: Array, tip: String, after: Callable = Callable()) -> void:
+	var h := UIKit.hbox(12)
+	var l := UIKit.label(label_text, 18, UIKit.INK)
+	l.custom_minimum_size.x = 220
+	l.tooltip_text = tip
+	l.mouse_filter = Control.MOUSE_FILTER_PASS
+	h.add_child(l)
+	var b := UIKit.button("", func() -> void: pass, 240)
+	b.tooltip_text = tip
+	var find := func() -> int:
+		for i in choices.size():
+			if str(choices[i][0]) == str(Sfx.prefs.get(key)):
+				return i
+		return -1
+	var idx: int = find.call()
+	b.text = str(choices[maxi(idx, 0)][1]) if idx >= 0 else str(Sfx.prefs.get(key))
+	b.pressed.connect(func() -> void:
+		var i: int = find.call()
+		var nxt: Array = choices[(i + 1) % choices.size()]
+		Sfx.set_pref(key, nxt[0])
+		b.text = str(nxt[1])
+		if after.is_valid():
+			after.call())
+	h.add_child(b)
+	v.add_child(h)
 
 
 func _close_pause_menu() -> void:

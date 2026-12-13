@@ -162,6 +162,11 @@ static func close_day(c: Campaign) -> Dictionary:
 		total += int(b.day_stats.get("revenue", 0))
 	c.market_history.append({"day": day, "sales": sales, "total": total})
 	var my_share := float(shares.get(pb.id, 0.0))
+	# GD-11: feiras do circuito em que o jogador já vendeu
+	if int(pb.day_stats.get("revenue", 0)) > 0:
+		var ms: Dictionary = c.flags.get("markets_sold", {})
+		ms[str(MarketCircuit.today(c).get("id", ""))] = true
+		c.flags["markets_sold"] = ms
 	if total > 0:
 		c.flags["best_share"] = maxf(float(c.flags.get("best_share", 0.0)), my_share)
 		# GD-04: a meta do capítulo só conta dias fechados com a missão ativa e dentro do prazo
@@ -180,6 +185,8 @@ static func close_day(c: Campaign) -> Dictionary:
 		"lost": int(pb.day_stats.get("lost", 0)),
 		"sales": int(pb.day_stats.get("sales", 0)),
 		"sold_units": (pb.day_stats.get("sold_units", {}) as Dictionary).duplicate(),
+		"sold_revenue": (pb.day_stats.get("sold_revenue", {}) as Dictionary).duplicate(),
+		"missed": (pb.day_stats.get("missed", {}) as Dictionary).duplicate(true),
 		"share": my_share,
 		"shares": shares,
 		"feira_total": total,
@@ -263,6 +270,7 @@ static func _vertice_pressure(c: Campaign, shares: Dictionary, my_share: float) 
 	if streak >= 3:
 		v.active = false
 		c.flags["vertice_defeated"] = true
+		c.flags["vertice_defeats"] = int(c.flags.get("vertice_defeats", 0)) + 1
 		c.flags["vertice_streak"] = 0
 		# GD-05: o Vértice não desiste de vez — volta com outra tática depois de um tempo.
 		if int(c.flags.get("vertice_returns", 0)) < VERTICE_TACTICS.size():

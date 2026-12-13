@@ -37,6 +37,23 @@ func refresh() -> void:
 	if last_msg != "":
 		deals.add_child(UIKit.label(last_msg, 16, UIKit.WOOD_DARK))
 	content.add_child(deals)
+	var plan := PurchaseService.restock_plan(c(), pb.id, s.id)
+	if not plan.is_empty():
+		var tot := 0
+		var packs := 0
+		var lines: Array = []
+		for it in plan:
+			tot += int(it["total"])
+			packs += int(it["packs"])
+			lines.append("%d cx de %s" % [int(it["packs"]), c().catalog.get_product(str(it["product_id"])).name])
+		var rh := UIKit.hbox(12)
+		var mode := "carry" if in_person else "frete"
+		var rb := UIKit.icon_button("crate", "Repor as vendas de ontem: %d cx, %s" % [packs, Money.fmt(tot)], func() -> void: _buy_plan(plan, mode))
+		rb.disabled = not open_now
+		rb.tooltip_text = "Compra de uma vez o que a banca vendeu ontem (+15%), descontado o que ainda tem:\n" + "\n".join(lines) + ("\nVai no carrinho; o que não couber, peça por frete." if in_person else "\nEntrega por frete na banca.")
+		rh.add_child(rb)
+		rh.add_child(UIKit.label("Shift + / − muda de 5 em 5", 14, UIKit.MUTED))
+		content.add_child(rh)
 	content.add_child(UIKit.separator())
 
 	var g := UIKit.grid(10, 12, 6)
@@ -61,12 +78,12 @@ func refresh() -> void:
 		var stock := int(it["stock"])
 		g.add_child(UIKit.label("%d cx" % stock, 16, UIKit.RED if stock < 3 else UIKit.INK))
 		var qb := UIKit.hbox(2)
-		qb.add_child(UIKit.button("-", func() -> void: qty[pid] = maxi(1, n - 1); rebuild()))
+		qb.add_child(UIKit.button("-", func() -> void: qty[pid] = maxi(1, n - (5 if Input.is_key_pressed(KEY_SHIFT) else 1)); rebuild()))
 		var ql := UIKit.label(str(n), 17)
 		ql.custom_minimum_size.x = 26
 		ql.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		qb.add_child(ql)
-		qb.add_child(UIKit.button("+", func() -> void: qty[pid] = mini(stock, n + 1); rebuild()))
+		qb.add_child(UIKit.button("+", func() -> void: qty[pid] = maxi(1, mini(stock, n + (5 if Input.is_key_pressed(KEY_SHIFT) else 1))); rebuild()))
 		g.add_child(qb)
 		g.add_child(UIKit.label(Money.fmt(pack_price * n), 16, UIKit.INK, true))
 		var bb := UIKit.hbox(4)
@@ -95,6 +112,24 @@ func _buy(pid: String, n: int, mode: String) -> void:
 	else:
 		last_msg = str(r["reason"])
 		EventBus.notify(last_msg, "error")
+	rebuild()
+
+
+## Compra o plano de reposição item a item; para no primeiro erro (caixa, peso) e avisa.
+func _buy_plan(plan: Array, mode: String) -> void:
+	var sid := str(context.get("supplier_id"))
+	var bought := 0
+	var spent := 0
+	var fail := ""
+	for it in plan:
+		var r := Game.buy(sid, str(it["product_id"]), int(it["packs"]), mode, bought == 0)  # um frete por pedido
+		if not r["ok"]:
+			fail = "%s: %s" % [c().catalog.get_product(str(it["product_id"])).name, str(r["reason"])]
+			break
+		bought += int(it["packs"])
+		spent += int(r["total"]) + int(r.get("freight", 0))
+	last_msg = "Reposição: %d caixas por %s." % [bought, Money.fmt(spent)] + ("" if fail == "" else " Parou em %s" % fail)
+	EventBus.notify(last_msg, "ok" if fail == "" else "warn")
 	rebuild()
 
 

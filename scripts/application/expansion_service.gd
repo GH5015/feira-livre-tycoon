@@ -250,6 +250,11 @@ static func branch_costs(c: Campaign, b: Business) -> void:
 			wages += e.salary
 		last["costs"] = fee + fuel + wages
 		last["result"] = int(last.get("gross", 0)) - fee - fuel - wages
+		if b.is_player():
+			# GD-11: sequência de dias de trabalho com resultado positivo na banca 2
+			var streak := int(c.flags.get("branch_streak", 0)) + 1 if int(last["result"]) > 0 else 0
+			c.flags["branch_streak"] = streak
+			c.flags["branch_streak_best"] = maxi(streak, int(c.flags.get("branch_streak_best", 0)))
 		br["last"] = last
 		b.stats["branch"] = br
 
@@ -296,6 +301,8 @@ static func deliver_contracts(c: Campaign, b: Business) -> void:
 	var keep: Array = []
 	for k in contracts(b):
 		if c.day() > int(k["until"]):
+			if b.is_player():
+				c.flags["contracts_completed"] = int(c.flags.get("contracts_completed", 0)) + 1
 			continue
 		keep.append(k)
 		var s := c.get_supplier(str(k["supplier_id"]))

@@ -19,7 +19,12 @@ func refresh() -> void:
 func _quests() -> void:
 	if bool(c().flags.get("chapter1_complete", false)):
 		title_label.text = "Epílogo — Depois da enchente"
-		content.add_child(UIKit.wrap_label("Capítulo 1 concluído! Agora transforme a Banca da Cida na melhor da região e mande o Vértice embora da Vila Esperança." if not bool(c().flags.get("epilogue_complete", false)) else "Todo o conteúdo do protótipo foi concluído. Siga jogando livremente!", 17, UIKit.WOOD_DARK, 820))
+		var intro := "Capítulo 1 concluído! Agora transforme a Banca da Cida na melhor da região e mande o Vértice embora da Vila Esperança."
+		if bool(c().flags.get("region_complete", false)):
+			intro = "A Banca da Cida virou referência na região. Todas as metas estão cumpridas — a feira é sua para continuar crescendo."
+		elif bool(c().flags.get("epilogue_complete", false)):
+			intro = "Epílogo concluído! As metas da região continuam abertas: circuito de feiras, segunda banca, contratos e o Vértice, que sempre volta."
+		content.add_child(UIKit.wrap_label(intro, 17, UIKit.WOOD_DARK, 820))
 	else:
 		title_label.text = "Capítulo 1 — A feira resiste"
 		var due := int(c().cfg("debt_due_day", 20))
@@ -37,6 +42,16 @@ func _quests() -> void:
 		var q: Dictionary = QuestService.QUESTS[id]
 		content.add_child(UIKit.label(("★ " if q.get("main", false) else "● ") + str(q["title"]), 19, UIKit.BLUE, true))
 		content.add_child(UIKit.wrap_label(str(q["desc"]), 16, UIKit.INK, 820))
+	if QuestService.region_unlocked(c()):
+		content.add_child(UIKit.separator())
+		content.add_child(UIKit.label("Metas da região (sem prazo)", 19, UIKit.WOOD_DARK, true))
+		for id in QuestService.REGION_ORDER:
+			var g: Dictionary = QuestService.REGION_GOALS[id]
+			var ok := QuestService.region_done(c(), id)
+			var prog := QuestService.region_progress(c(), id)
+			content.add_child(UIKit.label(("✔ " if ok else "● ") + str(g["title"]) + ("" if ok else "  —  " + str(prog[2])), 17, UIKit.GREEN if ok else UIKit.BLUE, true))
+			if not ok:
+				content.add_child(UIKit.wrap_label(str(g["desc"]), 15, UIKit.INK, 820))
 	var done: Array = c().quests.get("done", [])
 	var failed: Array = c().quests.get("failed", [])
 	if not done.is_empty() or not failed.is_empty():
@@ -76,6 +91,22 @@ func _help() -> void:
 	content.add_child(bal)
 	content.add_child(UIKit.wrap_label("O Caderno da Cida (tutorial) ensina tudo passo a passo; dá para desligar ou refazer no menu de pausa (Esc).", 16, UIKit.INK, 820))
 	content.add_child(UIKit.wrap_label("A seta amarela aponta para o próximo objetivo da missão. Na fila, a barrinha sobre o freguês mostra a paciência: quando acaba, ele vai embora.", 16, UIKit.INK, 820))
+	var seen: Array = []
+	for l in Lessons.LIST:
+		if Lessons.seen(c(), str(l["id"])):
+			seen.append(l)
+	content.add_child(UIKit.separator())
+	content.add_child(UIKit.label("Lições da Cida", 17, UIKit.WOOD_DARK, true))
+	if seen.is_empty():
+		content.add_child(UIKit.wrap_label("Ainda nenhuma. A Dona Cida explica cada sistema novo (juros, circuito, fiado, Kombi...) quando ele ficar importante.", 16, UIKit.MUTED, 820))
+	var lg := UIKit.grid(2, 18, 4)
+	for l in seen:
+		lg.add_child(UIKit.button("Reler", func() -> void:
+			var pages: Array = (l["pages"] as Array).duplicate()
+			pages.append("Para fazer agora: %s" % str(l["action"]))
+			EventBus.dialogue_requested.emit({"speaker": "Dona Cida — %s" % str(l["title"]), "pages": pages})))
+		lg.add_child(UIKit.label(str(l["title"]), 16))
+	content.add_child(lg)
 
 
 func _report() -> void:
@@ -101,27 +132,79 @@ func _report() -> void:
 	right.add_child(UIKit.label("Dívida: %s" % Money.fmt(int(report["balance"]["emprestimos"])), 17, UIKit.RED))
 	cols.add_child(right)
 	content.add_child(cols)
-	var sold: Dictionary = report["sold_units"]
-	if not sold.is_empty():
-		var parts: Array = []
-		for pid in sold:
-			var p := c().catalog.get_product(pid)
-			parts.append("%s: %d %s" % [p.name, int(sold[pid]), p.unit])
-		content.add_child(UIKit.separator())
-		content.add_child(UIKit.wrap_label("Mais vendidos: " + ", ".join(parts), 15, UIKit.INK, 820))
+	_product_table()
 	content.add_child(UIKit.separator())
 	content.add_child(UIKit.wrap_label(_tip(report), 16, UIKit.WOOD_DARK, 820))
 	content.add_child(UIKit.label("Jogo salvo automaticamente. Um novo dia começa às 05:00.", 14, UIKit.MUTED))
 
 
+## UX-06: o que cada produto vendeu e por que freguês saiu sem levar.
+func _product_table() -> void:
+	var sold: Dictionary = report.get("sold_units", {})
+	var rev: Dictionary = report.get("sold_revenue", {})
+	var missed: Dictionary = report.get("missed", {})
+	var pids: Array = []
+	for pid in sold:
+		pids.append(str(pid))
+	for pid in missed:
+		if not pids.has(str(pid)):
+			pids.append(str(pid))
+	if pids.is_empty():
+		return
+	pids.sort_custom(func(a: String, b: String) -> bool:
+		return int(rev.get(a, 0)) > int(rev.get(b, 0)) or (int(rev.get(a, 0)) == int(rev.get(b, 0)) and a < b))
+	content.add_child(UIKit.separator())
+	content.add_child(UIKit.label("Por produto", 17, UIKit.WOOD_DARK, true))
+	var g := UIKit.grid(7, 18, 2)
+	for h in [["Produto", ""], ["Vendeu", ""], ["Receita", ""], ["Não tinha", "Fregueses que queriam o produto e não acharam na sua banca."], ["Achou caro", "Recusaram o preço (ou a pechincha não fechou)."], ["Qualidade", "Recusaram porque a mercadoria estava passada."], ["Sobrou", "Ainda na banca agora."]]:
+		var hl := UIKit.label(h[0], 15, UIKit.MUTED, true)
+		if h[1] != "":
+			hl.tooltip_text = h[1]
+			hl.mouse_filter = Control.MOUSE_FILTER_STOP
+		g.add_child(hl)
+	var pb := c().player_business()
+	for pid in pids.slice(0, 12):
+		var p := c().catalog.get_product(pid)
+		if p == null:
+			continue
+		var m: Dictionary = missed.get(pid, {})
+		g.add_child(UIKit.label(p.name, 15))
+		g.add_child(UIKit.label("%d %s" % [int(sold.get(pid, 0)), p.unit], 15))
+		g.add_child(UIKit.label(Money.fmt(int(rev.get(pid, 0))), 15))
+		for k in ["falta", "caro", "qualidade"]:
+			var n := int(m.get(k, 0))
+			g.add_child(UIKit.label(str(n) if n > 0 else "—", 15, UIKit.RED if n >= 5 else UIKit.INK))
+		g.add_child(UIKit.label(str(pb.inventory.qty(pid, "banca")), 15, UIKit.MUTED))
+	content.add_child(g)
+
+
 func _tip(r: Dictionary) -> String:
 	var dre: Dictionary = r["dre"]
+	var missed: Dictionary = r.get("missed", {})
+	var worst := ""
+	var worst_n := 0
+	var worst_kind := ""
+	for pid in missed:
+		for k in missed[pid]:
+			if int(missed[pid][k]) > worst_n:
+				worst_n = int(missed[pid][k])
+				worst = str(pid)
+				worst_kind = str(k)
 	if int(dre["faturamento"]) == 0:
 		return "Dica da Cida: banca vazia não vende, meu bem. Cedo na CEASA, depois fique na banca para atender!"
 	if int(r["lost"]) > int(r["served"]):
 		return "Dica da Cida: muita gente foi embora sem comprar. Preço alto, fila ou banca sem ninguém? Um ajudante (H) resolve a última."
 	if int(dre["despesas"].get("perdas", 0)) > int(dre["lucro_bruto"]) * 0.3:
 		return "Dica da Cida: jogou muita coisa fora! Compre menos perecível ou use a xepa depois do meio-dia."
+	if worst_n >= 8:
+		var pn := c().catalog.get_product(worst).name
+		match worst_kind:
+			"falta":
+				return "Dica da Cida: %d fregueses procuraram %s e não acharam aqui. Traga da CEASA amanhã e deixe exposto!" % [worst_n, pn.to_lower()]
+			"caro":
+				return "Dica da Cida: %d fregueses acharam caro o(a) %s. Compare com a Ref. e com os vizinhos (M)." % [worst_n, pn.to_lower()]
+			"qualidade":
+				return "Dica da Cida: %d fregueses torceram o nariz para o(a) %s passado(a). Mercadoria velha vai para a xepa!" % [worst_n, pn.to_lower()]
 	if float(dre["margem_bruta"]) < 0.2:
 		return "Dica da Cida: margem apertada. Preço baixo atrai, mas tem que sobrar pra pagar a dívida."
 	return "Dica da Cida: bom dia de trabalho! Guarde um pouco para a dívida, mas não fique sem capital de giro."

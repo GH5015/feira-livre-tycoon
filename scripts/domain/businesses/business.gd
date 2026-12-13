@@ -21,7 +21,7 @@ var attraction_until: int = -1    ## pregão ativo até
 var color: Color = Color("#2d7dd2")
 var ai: Dictionary = {}           ## estratégia da IA (markup, foco, ...)
 var stats: Dictionary = {"served": 0, "lost": 0, "sales": 0}
-var day_stats: Dictionary = {"served": 0, "lost": 0, "sales": 0, "revenue": 0, "sold_units": {}}
+var day_stats: Dictionary = {"served": 0, "lost": 0, "sales": 0, "revenue": 0, "sold_units": {}, "sold_revenue": {}, "missed": {}}
 var opened_day: int = 1
 ## Bens depreciáveis: id -> {name, cost, book, life} (centavos; vida útil em dias). O saldo da
 ## conta "equipamentos" é sempre a soma dos `book` (valor contábil).
@@ -29,6 +29,7 @@ var assets: Dictionary = {}
 var payables: Array = []          ## contas a pagar: [{memo, amount, since_day}]
 var fiado := false                ## vende fiado para quem não tem o dinheiro todo (GD-03)
 var receivables: Array = []       ## fiado: [{name, profile_id, amount, day, due, risk}]
+var auto_haggle: int = 0          ## GD-13: aceita sozinho pechincha até X% (0 = sempre pergunta)
 var micro: Dictionary = {}        ## microcrédito: {principal, installment, next_due, late}
 
 
@@ -77,7 +78,7 @@ func offer_for(product_id: String, now: int, xepa_discount: float) -> Dictionary
 
 
 func reset_day_stats() -> void:
-	day_stats = {"served": 0, "lost": 0, "sales": 0, "revenue": 0, "sold_units": {}}
+	day_stats = {"served": 0, "lost": 0, "sales": 0, "revenue": 0, "sold_units": {}, "sold_revenue": {}, "missed": {}}
 
 
 func to_dict() -> Dictionary:
@@ -89,7 +90,7 @@ func to_dict() -> Dictionary:
 		"active": active, "attraction_until": attraction_until, "color": color.to_html(),
 		"ai": ai.duplicate(true), "stats": stats.duplicate(true), "day_stats": day_stats.duplicate(true),
 		"opened_day": opened_day, "assets": assets.duplicate(true), "payables": payables.duplicate(true),
-		"fiado": fiado, "receivables": receivables.duplicate(true), "micro": micro.duplicate(),
+		"fiado": fiado, "auto_haggle": auto_haggle, "receivables": receivables.duplicate(true), "micro": micro.duplicate(),
 	}
 
 
@@ -131,6 +132,8 @@ static func from_dict(d: Dictionary) -> Business:
 			if p is Dictionary:
 				b.payables.append({"memo": str(p.get("memo", "")), "amount": int(p.get("amount", 0)), "since_day": int(p.get("since_day", 1))})
 	b.fiado = d.get("fiado", false) == true
+	var ah: Variant = d.get("auto_haggle", 0)
+	b.auto_haggle = clampi(int(ah), 0, 30) if (ah is int or ah is float) else 0
 	var rec: Variant = d.get("receivables", [])
 	if rec is Array:
 		for r in rec:

@@ -55,7 +55,9 @@ empréstimo de **R$ 2.000** da Cooperativa de Crédito e, com o joelho cansado, 
   amarela aponta o lugar certo e dá para pular o passo, desligar ou refazer o tutorial (menu de pausa).
 
 - **Pregão** — gritar ofertas aumenta a atração da banca por 30 min (megafone dobra).
-- **Pechincha** — clientes pedem desconto; você tem 9 s para aceitar, recusar ou propor **meio a meio**
+- **Pechincha** — clientes pedem desconto; você tem 9 s (ajustável em Opções) para aceitar, recusar ou propor **meio a meio**. Depois de 25 pechinchas dá para combinar uma regra automática na banca (aceitar até 5/10/15%, meio a meio acima)
+- **Lições da Cida** — depois do tutorial, cada sistema novo (juros, circuito, fiado, Kombi...) é explicado uma vez, quando fica importante; dá para reler no F1
+- **Metas da região** — depois do Capítulo 1, sete metas sem prazo no painel J
   (C). A contraproposta pode fechar a venda por um preço melhor — ou o freguês larga o produto.
   Funcionários decidem sozinhos.
 - **Leitura da freguesia** — balões mostram o que cada cliente procura e como reagiu (gostou, achou caro,
@@ -70,7 +72,7 @@ empréstimo de **R$ 2.000** da Cooperativa de Crédito e, com o joelho cansado, 
 - **Clima** diário e **quebra de safra** que reduz oferta e encarece o atacado.
 - **Melhorias** da banca (toldo, balança, caixa térmica, expositor, carrinho, megafone) lançadas como ativo.
 - **Som procedural** — moedas, pregão, sino da feira, avisos e o burburinho que acompanha o movimento,
-  todos sintetizados em código (sem arquivos de áudio). Volumes e tela cheia em **Opções**.
+  todos sintetizados em código (sem arquivos de áudio). Em **Opções**: volumes, tela cheia, tamanho das janelas, tempo para pechinchar, dicas da Cida, pausa fora da janela, VSync e um registro local de playtest (desligado por padrão; nada é enviado).
 - **Concorrentes com IA** (Seu Jorge, Dona Fátima, Vértice) que compram dos mesmos fornecedores, pagam
   frete, precificam pelo custo, reagem a preços públicos, aprendem com sobra/falta (esgotou → compram
   mais), entram em **guerra de preços** quando perdem freguesia, **investem em melhorias** quando sobra
@@ -146,7 +148,7 @@ godot --headless --path . -s res://tests/roi_test.gd
 ```
 
 - `hover_probe.gd` (com janela) — confere que menu, HUD, painéis e pausa recebem o clique do mouse.
-- `run_tests.gd` — 252 verificações (inclui o roteiro do tutorial) de regras econômicas, estoque, contabilidade (com compactação do razão), IA, save/load, 600 saves danificados (fuzz), formato antigo de save, desfechos do capítulo, uma semana simulada, o epílogo, as reações da IA, freguês sem orçamento, validação dos arquivos de dados, juros, fiado, microcrédito, circuito, expansão, dificuldades, tentativas de arbitragem financeira, compra da IA em duas etapas e o resultado da segunda banca.
+- `run_tests.gd` — 292 verificações (inclui o roteiro do tutorial) de regras econômicas, estoque, contabilidade (com compactação do razão), IA, save/load, 600 saves danificados (fuzz), formato antigo de save, desfechos do capítulo, uma semana simulada, o epílogo, as reações da IA, freguês sem orçamento, validação dos arquivos de dados, juros, fiado, microcrédito, circuito, expansão, dificuldades, tentativas de arbitragem financeira, compra da IA em duas etapas, o resultado da segunda banca e os itens da Fase 4 (regra de pechincha, metas da região, relatório por produto, reposição, lições, registro de playtest).
 - `smoke_test.gd` — roda a partida real (cena, clientes visíveis, UI) por 5 dias, incluindo Augusto, Vértice e recarga.
 - `regression_test.gd` — com a cena completa: jogador parado na pausa, deslocamento com o mesmo custo em minutos de jogo em 1x e 4x, painéis que atualizam sem perder a rolagem, prazo da pechincha congelado na pausa, freguês sem dinheiro sem loop, espaços de save e autosave rotativo, save danificado pulado no Continuar, confirmações, campanha encerrada que não salva.
 - `fidelity_test.gd` — o mesmo dia 1 (mesma seed, mesmo bot) na cena real e na simulação sem tela: o faturamento deve divergir menos de 10%, e 10 dias simulados com a mesma seed devem dar razões idênticos. Aceita uma seed: `-- 4242`.

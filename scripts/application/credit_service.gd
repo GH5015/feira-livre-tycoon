@@ -74,6 +74,8 @@ static func collect(c: Campaign, b: Business) -> Dictionary:
 			], "fiado")
 			lost += amt
 			b.receivables.erase(r)
+	if b.is_player() and got > 0:
+		c.flags["fiado_received"] = int(c.flags.get("fiado_received", 0)) + got
 	if b.is_player() and (got > 0 or lost > 0):
 		c.emit("FIADO_SETTLED", {"business_id": b.id, "received": got, "lost": lost})
 	return {"received": got, "lost": lost}

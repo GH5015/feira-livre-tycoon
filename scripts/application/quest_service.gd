@@ -19,6 +19,80 @@ const QUESTS := {
 
 const EPILOGUE := ["q_estrutura", "q_patrimonio", "q_vertice"]
 
+## GD-11: metas abertas da região, liberadas junto com o epílogo. Usam os sistemas de
+## expansão (circuito, segunda banca, contratos, fiado) e não têm prazo. Progresso em
+## `region_progress`; concluídas em c.quests["region_done"].
+const REGION_GOALS := {
+	"r_circuito": {"title": "Feirante do circuito", "desc": "Venda nas três feiras do circuito: Vila Esperança, Jardim Aurora e Conjunto Operário (cada uma funciona em dias diferentes da semana)."},
+	"r_banca2": {"title": "Duas bancas, um nome", "desc": "Tenha a segunda banca com resultado positivo por 7 dias de trabalho seguidos (aba Expansão da banca)."},
+	"r_contrato": {"title": "Palavra de feirante", "desc": "Assine um contrato de fornecimento e cumpra até o fim, sem romper."},
+	"r_caderninho": {"title": "Caderninho em dia", "desc": "Receba R$ 500,00 de fregueses que compraram fiado."},
+	"r_vertice": {"title": "O Vértice não passa", "desc": "Faça o Grupo Vértice desistir da Vila Esperança três vezes — ele sempre volta com outra cara."},
+	"r_patrimonio": {"title": "Referência na região", "desc": "Chegue a R$ 20.000,00 de patrimônio líquido."},
+	"r_em_dia": {"title": "Nada no prego", "desc": "Fique sem dívida nenhuma (empréstimo, microcrédito e contas a pagar) com R$ 5.000,00 entre caixa e aplicação."},
+}
+const REGION_ORDER := ["r_circuito", "r_banca2", "r_contrato", "r_caderninho", "r_vertice", "r_patrimonio", "r_em_dia"]
+
+
+static func region_unlocked(c: Campaign) -> bool:
+	return bool(c.flags.get("chapter1_complete", false))
+
+
+static func region_done(c: Campaign, id: String) -> bool:
+	return (c.quests.get("region_done", []) as Array).has(id)
+
+
+## Progresso legível de uma meta da região: [atual, alvo, texto].
+static func region_progress(c: Campaign, id: String) -> Array:
+	var b := c.player_business()
+	match id:
+		"r_circuito":
+			var n := (c.flags.get("markets_sold", {}) as Dictionary).size()
+			return [n, 3, "%d de 3 feiras" % n]
+		"r_banca2":
+			var s := int(c.flags.get("branch_streak_best", 0))
+			return [s, 7, "melhor sequência: %d de 7 dias" % s]
+		"r_contrato":
+			var k := int(c.flags.get("contracts_completed", 0))
+			return [k, 1, "contratos cumpridos: %d" % k]
+		"r_caderninho":
+			var f := int(c.flags.get("fiado_received", 0))
+			return [f, 50000, "%s de %s" % [Money.fmt(f), Money.fmt(50000)]]
+		"r_vertice":
+			var d := int(c.flags.get("vertice_defeats", 0))
+			return [d, 3, "%d de 3" % d]
+		"r_patrimonio":
+			var pl := int(b.ledger.balance_sheet()["patrimonio_liquido"])
+			return [pl, 2000000, "%s de %s" % [Money.fmt(pl), Money.fmt(2000000)]]
+		"r_em_dia":
+			var bs := b.ledger.balance_sheet()
+			var debt := int(bs["passivo_total"])
+			var money := int(bs["caixa"]) + int(bs["aplicacao"])
+			var ok := 1 if debt <= 0 and money >= 500000 else 0
+			return [ok, 1, ("sem dívidas" if debt <= 0 else "dívidas: %s" % Money.fmt(debt)) + " · caixa + aplicação: %s" % Money.fmt(money)]
+	return [0, 1, ""]
+
+
+static func _check_region(c: Campaign) -> Array:
+	if not region_unlocked(c):
+		return []
+	var done: Array = c.quests.get("region_done", [])
+	var now: Array = []
+	for id in REGION_ORDER:
+		if done.has(id):
+			continue
+		var p := region_progress(c, id)
+		if int(p[0]) >= int(p[1]):
+			done.append(id)
+			now.append(id)
+			c.emit("QUEST_UPDATED", {"quest_id": id, "title": REGION_GOALS[id]["title"]})
+	c.quests["region_done"] = done
+	if done.size() == REGION_ORDER.size() and not bool(c.flags.get("region_complete", false)):
+		c.flags["region_complete"] = true
+		c.flags["region_day"] = c.day()
+		c.emit("STORY", {"id": "region_complete"})
+	return now
+
 
 static func start(c: Campaign) -> void:
 	c.quests = {"active": ["q_heranca"], "done": []}
@@ -138,4 +212,5 @@ static func check(c: Campaign) -> Array:
 			c.flags["epilogue_complete"] = true
 			c.flags["epilogue_day"] = c.day()
 			c.emit("STORY", {"id": "epilogue"})
+	_check_region(c)
 	return completed

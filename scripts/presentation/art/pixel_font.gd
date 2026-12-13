@@ -169,11 +169,22 @@ static func glyph_table(bold: bool) -> Dictionary:
 		var g: Dictionary = _from_rows((GLYPHS[base] as String).split("|"))
 		var aw: int = (acc[0] as String).length()
 		var ox: int = maxi(0, (int(g["w"]) - aw + 1) / 2)
+		# ART-03: base mais estreita que o acento (o "ı" do í/ì/î/ï): centraliza a haste sob o
+		# acento; antes ela ficava à esquerda e o conjunto virava uma barra inclinada ("⁄").
+		if int(g["w"]) < aw:
+			var shift: int = (aw - int(g["w"])) / 2
+			var moved: Array = []
+			for q in g["px"]:
+				moved.append(Vector2i(q.x + shift, q.y))
+			g["px"] = moved
+			g["w"] = int(g["w"]) + shift
 		var top: int
 		if COMPOSED[ch][1] == "cedil":
 			top = CAP_TOP + 7
 		else:
 			top = ACC_UPPER if base == base.to_upper() and base != "ı" else ACC_LOWER
+			if base == "ı":
+				top -= 1   # ART-03: um pixel de folga entre o acento e a haste (senão vira "ſ")
 		var px: Array = g["px"]
 		for r in range(acc.size()):
 			var row: String = acc[r]

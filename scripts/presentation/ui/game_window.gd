@@ -56,7 +56,8 @@ func open(ctx: Dictionary = {}) -> void:
 
 func _center() -> void:
 	reset_size()
-	var vp := get_viewport_rect().size
+	var parent_ctl := get_parent() as Control
+	var vp := parent_ctl.size if parent_ctl != null and parent_ctl.size.x > 0.0 else get_viewport_rect().size
 	position = ((vp - size) / 2.0).round()
 	position.y = maxf(70.0, position.y)
 

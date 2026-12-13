@@ -210,6 +210,14 @@ func _process(delta: float) -> void:
 		_acc = 0.0
 
 
+## UX-01: pausa sozinho quando a janela perde o foco (desligável nas opções).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and campaign != null and running and speed_index != 0:
+		var sfx := get_node_or_null("/root/Sfx")
+		if sfx and bool(sfx.prefs.get("pause_unfocused", true)):
+			toggle_pause()
+
+
 func _tick_minute() -> void:
 	campaign.now += 1
 	DayService.on_minute(campaign)
@@ -262,8 +270,8 @@ func pb() -> Business:
 	return campaign.player_business()
 
 
-func buy(supplier_id: String, product_id: String, packs: int, mode: String) -> Dictionary:
-	var r := PurchaseService.buy(campaign, campaign.player_business_id, supplier_id, product_id, packs, mode)
+func buy(supplier_id: String, product_id: String, packs: int, mode: String, charge_freight: bool = true) -> Dictionary:
+	var r := PurchaseService.buy(campaign, campaign.player_business_id, supplier_id, product_id, packs, mode, charge_freight)
 	if r["ok"]:
 		campaign.flags["packs_bought"] = int(campaign.flags.get("packs_bought", 0)) + packs
 	flush()

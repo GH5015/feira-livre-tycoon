@@ -5,6 +5,7 @@
 **Data desta revisão:** 12/12/2026
 **O que mudou desde a revisão 1:** as Fases 1, 2 e 3 do plano foram implementadas e commitadas (`f23eac3`, `499617f`, `521360a`).
 **Atualização (12/12/2026):** a Fase 3.5 foi implementada logo depois desta revisão; o resultado está na seção **H** e nas linhas "Situação" de cada item.
+**Atualização (13/12/2026):** a primeira parte da Fase 4 (ensino, metas, pechincha automática, opções, relatórios, compra rápida, fonte e log de playtest) está na seção **I**.
 **Regra seguida:** nenhum arquivo do jogo foi alterado nesta revisão. Antes dos testes, a pasta de saves do jogador foi copiada e os hashes SHA-256 foram conferidos depois de tudo rodar (inalterados).
 
 ---
@@ -319,6 +320,7 @@ As Fases 1, 2 e 3 estão concluídas. A Fase 3 deixou dois ajustes de economia q
 | ART-04 pipeline de sprites por arquivo | — | Sprite novo sem GDScript |
 | **QA-06 log local de playtest** | — | Arquivo por sessão |
 **Saída:** jogo com aparência, som e ensino de produto; pronto para os primeiros playtests externos e para a página da loja.
+**Situação (13/12/2026):** GD-10, GD-11, GD-13, UX-01, UX-06 e QA-06 feitos; UX-02, UX-04 e ART-03 em parte; UX-03, ART-01, ART-02 (só o feedback; o clima já aparece no topo e no relatório) e ART-04 em aberto. Detalhes na seção I.
 
 ## Fase 5 — Conteúdo, narrativa e rejogabilidade
 **Prioridade:** média-alta · **Esforço:** ~6–8 semanas
@@ -474,7 +476,33 @@ Testes unitários: microcrédito aplicado na cooperativa por 4 semanas dá preju
 - Carrinho, caixa térmica e megafone só têm retorno para estilos de jogo que nenhum bot ainda joga; vale um bot "volume" e um "perecível" na Fase 6.
 - O contrato de fornecimento é o investimento pequeno mais forte; acompanhar quando entrarem mais fornecedores.
 - A IA ainda não contrata nem abre segunda banca (resto do GD-05, Fase 5).
-- O workflow de CI ainda não rodou no GitHub.
+- ~~O workflow de CI ainda não rodou no GitHub.~~ Rodou no push da Fase 3.5 (`9beb082`) e passou em 2 min 20 s.
+
+---
+
+# I. Fase 4 — primeira parte (13/12/2026)
+
+| Item | O que foi feito | Onde |
+|---|---|---|
+| **GD-10** lições da Cida | 8 lições curtas (juros, circuito, fiado e microcrédito, aplicação, contratos, Kombi, segunda banca, regra de pechincha) que aparecem uma vez, quando o sistema fica relevante, nunca durante o tutorial inicial e nunca por cima de pechincha, painel ou menu. Cada uma termina com "Para fazer agora: …". Releitura no F1; desligáveis em Opções. | `scripts/presentation/ui/lessons.gd`, `ui_root.gd` |
+| **GD-11** metas da região | Nenhum texto fala mais em "protótipo". Depois do Capítulo 1, o painel J mostra 7 metas sem prazo, com progresso: as 3 feiras do circuito, segunda banca 7 dias seguidos no azul, um contrato cumprido, R$ 500 de fiado recebido, Vértice derrotado 3 vezes, R$ 20 mil de PL e "nada no prego" (sem dívidas e R$ 5 mil guardados). Ao cumprir todas, diálogo da Cida. O epílogo aponta para elas. | `quest_service.gd` (`REGION_GOALS`), `info_panels.gd` |
+| **GD-13** pechincha automática | Liberada depois de 25 pechinchas respondidas. Botão na banca: pergunta / até 5% / até 10% / até 15%. Até o limite aceita sozinho; acima, propõe meio a meio. A Chef Renata sempre fala com o jogador. Vai no save. Com a regra em 15%, a simulação de 8 dias passa de ~140 para 9 pechinchas perguntadas. | `customer_mind.gd` (`auto_choice`), `business.gd`, `stall_panel.gd` |
+| **UX-01** opções | Além de volumes e tela cheia: tamanho das janelas (90–130%), tempo para pechinchar (9/15/25 s ou sem limite), dicas da Cida, pausar fora da janela, VSync e registro de playtest. Tudo salvo e aplicado na hora. | `audio.gd` (prefs), `ui_root.gd` (`_option_cycle`), `game.gd` (`_notification`) |
+| **UX-04** acessibilidade (parcial) | Tempo de reação configurável ou desligado (a pechincha é o único momento com pressão de tempo); janelas maiores; pausa automática. Falta: daltonismo (cores de lucro/prejuízo já vêm com sinal), remapeamento de teclas (UX-05). | idem |
+| **UX-06** relatório por produto | O fechamento do dia mostra, por produto: quanto vendeu, receita, quantos fregueses **não acharam** o produto, quantos **acharam caro** e quantos recusaram pela **qualidade**, e o que sobrou. A dica da Cida passa a apontar o maior vazamento ("12 fregueses procuraram alface e não acharam aqui"). Cada freguês conta uma vez por produto. | `sale_service.gd`, `shopping_service.gd` (`note_missed`), `customer_mind.gd`, `info_panels.gd` |
+| **UX-02** compra (parcial) | Botão "Repor as vendas de ontem" no fornecedor: compra de uma vez o que a banca vendeu no último dia (+15%), menos o que ainda tem, com um frete só. Shift + / − muda de 5 em 5. Falta medir "montar a banca em ≤ 30 s" em playtest. | `purchase_service.gd` (`restock_plan`), `supplier_panel.gd` |
+| **ART-03** fonte (parcial) | O "í" virava "⁄" ou "ſ" (acento grudado na haste). Agora a haste fica centrada sob o acento, com um pixel de folga. Folhas de prévia regeneradas. Falta conferir em 720p e 1440p. | `pixel_font.gd`, `docs/art/fonte_feirante*.png` |
+| **QA-06** registro de playtest | Desligado por padrão. Ligado, grava uma linha JSON por dia fechado, fim de capítulo e fim de campanha em `user://playtest/partida_<seed>.jsonl`: dívida, caixa, PL, participação, atendidos e perdidos, passo do tutorial, lições vistas, sistemas usados, pechinchas, metas. Nada sai do computador; o botão só abre a pasta. | `scripts/infrastructure/telemetry/playtest_log.gd` |
+
+**Testes:** `run_tests` 292/0 (novo `test_phase4`: regra de pechincha, save, simulação com regra, circuito contado, metas da região, receita por produto, plano de reposição, registro de playtest, lições); regressão 34/0; fumaça sem erros; fidelidade 0,0%; curva de preço 19%; sink igual ao da Fase 3.5 (PL R$ 23.035,92 no dia 120), já que nada disso mexe na economia dos bots. Os saves do jogador foram conferidos por hash antes e depois.
+
+**Correção de teste:** o TEC-06 da regressão contava 600 quadros como "uns 10 segundos"; numa máquina mais rápida o prazo de 9 s não vencia a tempo. Agora o teste espera o prazo vencer de fato (com teto). O teste também fixa na memória as preferências que importam (tempo de pechincha, lições), para não depender das opções do jogador.
+
+**O que ainda falta na Fase 4:**
+- UX-03: a barra do topo passa da borda numa janela de 1600 px (já acontecia antes); por isso o "tamanho das janelas" não aumenta o HUD.
+- ART-01 música licenciada (encomenda externa), ART-02 feedback audiovisual de venda e de clima, ART-04 sprites por arquivo.
+- UX-05 teclado e controle; daltonismo.
+- Playtest externo para medir os critérios de GD-10 (≥ 70% usam 3 sistemas antes do dia 30), GD-13 e UX-02.
 
 ---
 

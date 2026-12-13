@@ -104,6 +104,8 @@ func choose(c: Campaign, stalls: Array) -> Dictionary:
 				continue
 			var ev := DemandModel.evaluate(c, shopper, b, pid, int(st["queue"]), rng)
 			if not ev.has("utility"):
+				if str(ev.get("reason", "")) == "sem oferta":
+					_note_missed(c, b, pid, "falta")
 				continue
 			# Na escolha vale a chance esperada de topar o preço (o sorteio é no balcão).
 			var p := float(ev.get("p_buy", 1.0))
@@ -117,6 +119,19 @@ func choose(c: Campaign, stalls: Array) -> Dictionary:
 		business_id = _pick(options)
 		return {"business_id": business_id, "product_id": pid}
 	return {}
+
+
+var _noted: Dictionary = {}   ## UX-06: cada freguês conta uma vez por produto e banca
+
+
+func _note_missed(c: Campaign, b: Business, pid: String, why: String) -> void:
+	if b == null or not b.is_player():
+		return
+	var key := b.id + ":" + pid
+	if _noted.has(key):
+		return
+	_noted[key] = true
+	ShoppingService.note_missed(c, b.id, pid, why)
 
 
 ## Escolha logit (ECO-03): a banca com mais utilidade atrai mais, mas não todo mundo —
@@ -191,6 +206,7 @@ func step(c: Campaign, player_here: bool) -> Dictionary:
 				mark_tried(pid, b.id)
 			elif reason == "qualidade baixa":
 				mark_tried(pid, b.id)
+				_note_missed(c, b, pid, "qualidade")
 				return {"kind": "reject_quality", "product_id": pid}
 			continue
 		if ev["ok"]:
@@ -200,6 +216,12 @@ func step(c: Campaign, player_here: bool) -> Dictionary:
 			haggled = true
 			if b.is_player() and serving_by == "player" and player_here:
 				pending = {"product_id": pid, "ev": ev, "price": hp, "list_price": int(ev["price"]), "qty": int(ev["qty"])}
+				# GD-13: regra automática combinada pelo jogador (freguês especial sempre fala com ele)
+				var auto := auto_choice(b.auto_haggle, hp, int(ev["price"]), str(shopper.get("profile_id", "")))
+				if auto != "":
+					var r := resolve_haggle(c, auto)
+					r["auto"] = true
+					return r
 				return {"kind": "haggle", "product_id": pid, "price": hp, "list_price": int(ev["price"]), "qty": int(ev["qty"]), "ev": ev, "counter": counter_price()}
 			var accept_ratio := 0.9 if b.is_player() else 0.92
 			if hp >= int(ev["price"]) * accept_ratio:
@@ -213,8 +235,21 @@ func step(c: Campaign, player_here: bool) -> Dictionary:
 					r["counter"] = true
 					return r
 		mark_tried(pid, b.id)
+		_note_missed(c, b, pid, "caro")
 		return {"kind": "reject_price", "product_id": pid}
 	return {"kind": "done"}
+
+
+const SPECIAL_PROFILES := ["chef_renata"]
+
+
+## Resposta automática à pechincha: "" (pergunta ao jogador), "accept" ou "counter".
+## Desconto até `limit_pct` é aceito; acima disso a banca propõe meio a meio.
+static func auto_choice(limit_pct: int, offer: int, list_price: int, profile_id: String) -> String:
+	if limit_pct <= 0 or list_price <= 0 or SPECIAL_PROFILES.has(profile_id):
+		return ""
+	var discount := 1.0 - float(offer) / float(list_price)
+	return "accept" if discount <= float(limit_pct) / 100.0 + 0.0001 else "counter"
 
 
 func is_haggling() -> bool:
@@ -250,9 +285,11 @@ func resolve_haggle(c: Campaign, choice: String) -> Dictionary:
 				r["counter"] = true
 				return r
 			mark_tried(pid, business_id)
+			_note_missed(c, c.get_business(business_id), pid, "caro")
 			return {"kind": "counter_refused", "product_id": pid}
 		_:
 			mark_tried(pid, business_id)
+			_note_missed(c, c.get_business(business_id), pid, "caro")
 			c.player["xp"] = int(c.player.get("xp", 0)) + 1
 			return {"kind": "refused", "product_id": pid}
 

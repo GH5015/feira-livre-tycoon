@@ -8,7 +8,10 @@ const SETTINGS_PATH := "user://settings.cfg"
 const BUS_SFX := "SFX"
 const BUS_AMB := "Ambiente"
 
-var prefs := {"master": 0.8, "sfx": 0.8, "ambient": 0.5, "fullscreen": false}
+## UX-01/UX-04: ui_scale (interface), haggle_time (segundos para responder; 0 = sem limite),
+## lessons (dicas da Cida), pause_unfocused (pausa ao sair da janela), vsync.
+var prefs := {"master": 0.8, "sfx": 0.8, "ambient": 0.5, "fullscreen": false,
+	"ui_scale": 1.0, "haggle_time": 9.0, "lessons": true, "pause_unfocused": true, "vsync": true, "playtest_log": false}
 var _streams: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
 var _next_player := 0
@@ -65,6 +68,8 @@ func load_prefs() -> void:
 	if cfg.load(SETTINGS_PATH) == OK:
 		for k in prefs:
 			prefs[k] = cfg.get_value("prefs", k, prefs[k])
+	prefs["ui_scale"] = clampf(float(prefs["ui_scale"]), 0.8, 1.5)
+	prefs["haggle_time"] = clampf(float(prefs["haggle_time"]), 0.0, 60.0)
 	apply_prefs()
 
 
@@ -87,6 +92,7 @@ func apply_prefs() -> void:
 	_set_bus_volume(BUS_AMB, float(prefs["ambient"]))
 	if DisplayServer.get_name() == "headless":
 		return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if bool(prefs["vsync"]) else DisplayServer.VSYNC_DISABLED)
 	var want := DisplayServer.WINDOW_MODE_FULLSCREEN if bool(prefs["fullscreen"]) else DisplayServer.WINDOW_MODE_WINDOWED
 	if DisplayServer.window_get_mode() != want:
 		DisplayServer.window_set_mode(want)

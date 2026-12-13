@@ -14,6 +14,34 @@ static func quote(c: Campaign, business_id: String, supplier_id: String, product
 	return {"ok": true, "pack_price": pack_price, "total": pack_price * packs, "units": p.pack * packs, "weight": p.weight * p.pack * packs}
 
 
+## UX-02: plano de reposição — o que a banca vendeu no último dia (+15%) menos o que ainda tem
+## na banca e no carrinho, em caixas inteiras, só do que este fornecedor vende e tem em estoque.
+## Retorna [{product_id, packs, total}] na ordem do catálogo.
+static func restock_plan(c: Campaign, business_id: String, supplier_id: String) -> Array:
+	var b := c.get_business(business_id)
+	var s := c.get_supplier(supplier_id)
+	var out: Array = []
+	if b == null or s == null:
+		return out
+	var mem: Dictionary = b.stats.get("price_memory", {})
+	for pid in c.catalog.order:
+		if not s.sells(pid) or not mem.has(pid):
+			continue
+		var sold := int((mem[pid] as Dictionary).get("sold", 0))
+		if sold <= 0:
+			continue
+		var p := c.catalog.get_product(pid)
+		var have := b.inventory.qty(pid, "banca") + b.inventory.qty(pid, "carrinho")
+		var need := int(ceil(sold * 1.15)) - have
+		if need <= 0:
+			continue
+		var packs := mini(int(ceil(float(need) / float(p.pack))), int(s.items[pid]["stock"]))
+		if packs <= 0:
+			continue
+		out.append({"product_id": pid, "packs": packs, "total": s.pack_price(p, c.month(), business_id, c.day()) * packs})
+	return out
+
+
 ## Executa a compra. Valida tudo antes de alterar qualquer estado (operação atômica).
 static func buy(c: Campaign, business_id: String, supplier_id: String, product_id: String, packs: int, mode: String, charge_freight: bool = true) -> Dictionary:
 	var b := c.get_business(business_id)

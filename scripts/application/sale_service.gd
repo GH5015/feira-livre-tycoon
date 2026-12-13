@@ -41,6 +41,9 @@ static func sell(c: Campaign, business_id: String, product_id: String, qty: int,
 	var su: Dictionary = b.day_stats.get("sold_units", {})
 	su[product_id] = int(su.get(product_id, 0)) + qty
 	b.day_stats["sold_units"] = su
+	var sr: Dictionary = b.day_stats.get("sold_revenue", {})
+	sr[product_id] = int(sr.get(product_id, 0)) + revenue
+	b.day_stats["sold_revenue"] = sr
 	c.emit("SALE_COMPLETED", {"business_id": business_id, "product_id": product_id, "qty": qty, "unit_price": unit_price, "revenue": revenue, "cost": cost, "quality": removal["avg_quality"], "customer": customer})
 	c.emit("STOCK_UPDATED", {"business_id": business_id})
 	return {"ok": true, "revenue": revenue, "cost": cost, "quality": removal["avg_quality"]}

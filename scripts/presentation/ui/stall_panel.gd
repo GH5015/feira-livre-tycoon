@@ -98,6 +98,14 @@ func _build_stock(pb: Business) -> void:
 		Game.act(BusinessService.set_xepa(c(), pb.id, not pb.xepa)); rebuild())
 	xb.tooltip_text = "Depois das %s: todos os preços com %s de desconto. Atrai caçadores de xepa e desova o perecível." % [Clock.hhmm(int(c().cfg("xepa_from", 720))), Money.pct(c().xepa_discount(), 0)]
 	top.add_child(xb)
+	if Lessons.auto_haggle_unlocked(c()) or pb.auto_haggle > 0:
+		var steps := [0, 5, 10, 15]
+		var hb := UIKit.button("Pechincha: " + ("pergunta" if pb.auto_haggle <= 0 else "até %d%%" % pb.auto_haggle), func() -> void:
+			var i := steps.find(pb.auto_haggle)
+			pb.auto_haggle = steps[(i + 1) % steps.size()]
+			rebuild())
+		hb.tooltip_text = "Regra de pechincha quando você está na banca: aceita sozinho descontos até o limite e propõe meio a meio acima dele. \"Pergunta\" mostra cada pedido para você decidir. A Chef Renata sempre fala com você."
+		top.add_child(hb)
 	var sb := UIKit.button("Usar preços sugeridos", func() -> void:
 		for pid in pb.display:
 			BusinessService.set_price(c(), pb.id, pid, BusinessService.suggested_price(c(), pb, pid))

@@ -32,6 +32,14 @@ var slot_hash := ""
 
 func _initialize() -> void:
 	user_save_hash = _hash("user://saves/campanha.json")
+	# Preferências fixas só na memória (não grava user://settings.cfg): o teste não depende das
+	# opções do jogador, e as lições da Cida não abrem diálogo no meio dos passos medidos.
+	var sfx := root.get_node_or_null("Sfx")
+	if sfx:
+		sfx.prefs["haggle_time"] = 9.0
+		sfx.prefs["lessons"] = false
+		sfx.prefs["ui_scale"] = 1.0
+		sfx.prefs["pause_unfocused"] = false
 	main = load("res://scenes/main/main.tscn").instantiate()
 	root.add_child(main)
 
@@ -158,7 +166,8 @@ func _process(_delta: float) -> bool:
 			if frames == 720:
 				check(stub.get("got") == null and not ui.haggle_current.is_empty(), "TEC-06 12 s de pausa: a pechincha continua esperando")
 				game.set_speed(1)
-			if frames == 720 + 600:
+			# Espera o prazo vencer de verdade (em tempo real o número de quadros depende da máquina).
+			if frames > 720 and (stub.get("got") != null or frames == 720 + 6000):
 				check(str(stub.get("got")) == "refuse" and ui.haggle_current.is_empty(), "TEC-06 com o tempo correndo, o prazo vence e recusa sozinho")
 				_setup_budget_case()
 				_next()
