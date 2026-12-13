@@ -15,7 +15,7 @@ const STEPS := [
 	{"id": "cida", "icon": "heart", "title": "Fale com a Dona Cida",
 		"text": "Siga a seta amarela até a Dona Cida, ao lado da banca dela, e aperte E para conversar.",
 		"keys": "E interagir", "target": "cida", "kind": "action"},
-	{"id": "tempo", "icon": "clock", "title": "O relógio da feira",
+	{"id": "tempo", "ui": "speed", "icon": "clock", "title": "O relógio da feira",
 		"text": "O tempo corre: a CEASA fecha às 11h e a feira funciona das 7h às 13h. Pause com Espaço ou acelere com 1–4 (ou nos botões do topo). Experimente mudar a velocidade.",
 		"keys": "Espaço · 1 2 3 4", "kind": "action"},
 	{"id": "ceasa", "icon": "truck", "title": "Rumo à CEASA",
@@ -24,43 +24,43 @@ const STEPS := [
 	{"id": "comprar", "icon": "crate", "title": "Comprando no atacado",
 		"text": "Fale com o Seu Tonhão (E) e compre pelo menos 3 caixas. \"Carregar\" põe no carrinho — olhe o peso no topo da tela. \"Frete\" paga para entregar na banca. Dá para pechinchar com ele uma vez por dia!",
 		"keys": "E · Carregar / Frete", "target": "tonhao", "kind": "action"},
-	{"id": "montar", "icon": "stall", "title": "Montando a banca",
+	{"id": "montar", "ui": "unload", "icon": "stall", "title": "Montando a banca",
 		"text": "Volte à sua banca e aperte E. Use \"Descarregar carrinho\", confira os preços (−/+) e deixe ao menos 4 produtos expostos. Compare com a coluna Ref.: é o preço médio da feira.",
 		"keys": "E na banca", "target": "stall", "kind": "action"},
 	{"id": "atender", "icon": "person", "title": "Atendendo a freguesia",
 		"text": "Cliente só compra se houver alguém na banca: fique perto dela. A feira abre às 7h. Os balões mostram o que cada freguês quer e como reagiu (coração = gostou, etiqueta = achou caro). Faça sua primeira venda.",
 		"keys": "fique na banca", "target": "stall", "kind": "action"},
-	{"id": "pregao", "icon": "megaphone", "title": "Grite o pregão!",
+	{"id": "pregao", "ui": "pregao", "icon": "megaphone", "title": "Grite o pregão!",
 		"text": "Perto da banca, aperte G para anunciar as ofertas. Atrai fregueses por meia hora, mas cansa: gasta energia (barra verde no topo).",
 		"keys": "G pregão", "target": "stall", "kind": "action"},
 	{"id": "pechincha", "icon": "haggle", "title": "A arte da pechincha",
 		"text": "Alguns fregueses pedem desconto (balão com dinheiro). Você tem poucos segundos: Y aceita, N recusa e C propõe meio a meio — às vezes fecha por mais, às vezes o freguês desiste. Responda a uma pechincha.",
 		"keys": "Y · C · N", "target": "stall", "kind": "action"},
-	{"id": "estoque", "icon": "booklet", "title": "Estoque e validade",
+	{"id": "estoque", "ui": "inventory", "icon": "booklet", "title": "Estoque e validade",
 		"text": "Aperte I para ver o estoque por lote. Verdura murcha em 2 dias; o que vence vira prejuízo. A banca vende primeiro o lote mais antigo.",
 		"keys": "I estoque", "kind": "action"},
-	{"id": "mercado", "icon": "share", "title": "De olho na concorrência",
+	{"id": "mercado", "ui": "market", "icon": "share", "title": "De olho na concorrência",
 		"text": "Aperte M para ver os vizinhos: preços nas plaquinhas, participação nas vendas e reputação. Ficar muito acima do preço deles espanta freguês.",
 		"keys": "M concorrência", "kind": "action"},
-	{"id": "financas", "icon": "cash", "title": "As contas da banca",
+	{"id": "financas", "ui": "finance", "icon": "cash", "title": "As contas da banca",
 		"text": "Aperte F: resultado do dia, balanço e a dívida de R$ 2.000,00 com a Cooperativa, que vence no dia 20. Dá para pagar aos poucos por lá.",
 		"keys": "F finanças", "kind": "action"},
-	{"id": "xepa", "icon": "tag", "title": "Hora da xepa",
+	{"id": "xepa", "ui": "xepa", "icon": "tag", "title": "Hora da xepa",
 		"text": "Depois do meio-dia vem a xepa: na banca (E), ligue \"Xepa\" para dar 40% de desconto e desovar o que vai estragar. Ligue a xepa ou espere a feira fechar.",
 		"keys": "E · Xepa", "target": "stall", "kind": "action"},
-	{"id": "encerrar", "icon": "check", "title": "Fim de expediente",
+	{"id": "encerrar", "ui": "close_day", "icon": "check", "title": "Fim de expediente",
 		"text": "A feira fecha às 13h. Clique em \"Encerrar dia\" no topo e leia o relatório: faturamento, custo da mercadoria, despesas e lucro.",
 		"keys": "Encerrar dia", "kind": "action"},
-	{"id": "ajudante", "icon": "person", "title": "Um ajudante na banca",
+	{"id": "ajudante", "ui": "employees", "icon": "person", "title": "Um ajudante na banca",
 		"text": "Enquanto você está na CEASA, a banca fica sem atendimento. Aperte H para ver quem está disponível: um ajudante atende sozinho e até decide pechinchas.",
 		"keys": "H funcionários", "kind": "action"},
-	{"id": "telefone", "icon": "phone", "title": "Pedidos pelo orelhão",
+	{"id": "telefone", "ui": "suppliers", "icon": "phone", "title": "Pedidos pelo orelhão",
 		"text": "Outros fornecedores só vendem por telefone e entregam na banca com frete. Use o orelhão na entrada da feira ou aperte P.",
 		"keys": "P fornecedores", "target": "phone", "kind": "action"},
-	{"id": "melhorias", "icon": "hammer", "title": "Melhorando a banca",
+	{"id": "melhorias", "ui": "upgrades", "icon": "hammer", "title": "Melhorando a banca",
 		"text": "Aperte B: toldo, balança, caixa térmica, expositor, carrinho maior e megafone. Custam caro, mas viram patrimônio e rendem mais vendas.",
 		"keys": "B melhorias", "kind": "action"},
-	{"id": "fim", "icon": "star", "title": "Pronto para a feira!",
+	{"id": "fim", "ui": "quests", "icon": "star", "title": "Pronto para a feira!",
 		"text": "Missões ficam em J e a ajuda em F1. F5 salva e F9 carrega (o jogo também salva sozinho ao fim do dia). Agora é com você: quite a dívida e faça a feira resistir ao Grupo Vértice!",
 		"keys": "J · F1 · F5", "kind": "info"},
 ]
@@ -149,6 +149,15 @@ static func is_done(c: Campaign, world: Node) -> bool:
 		"melhorias":
 			return bool(c.flags.get("tut_panel_upgrades", false))
 	return false
+
+
+## REF-21: botão da interface que o passo atual pede ("" quando não há).
+## O HUD registra os seus em `ui_root.ui_targets`; botões de painel usam a meta "tut_target".
+static func ui_target(c: Campaign) -> String:
+	if not active(c):
+		return ""
+	var st := current(c)
+	return str(st.get("ui", "")) if not st.is_empty() else ""
 
 
 ## Destino da seta de objetivo para o passo atual ("" quando o passo não aponta para nada).

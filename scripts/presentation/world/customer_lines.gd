@@ -21,6 +21,11 @@ static func cheapest_rival(c: Campaign, pid: String, price: int, here: Business,
 	return best
 
 
+## REF-19: o menor preço de `pid` entre as outras bancas abertas hoje ({business, price} ou {}).
+static func lowest_rival(c: Campaign, pid: String, here: Business) -> Dictionary:
+	return cheapest_rival(c, pid, 1 << 30, here, c.active_businesses())
+
+
 ## "o Seu Jorge", "a Dona Fátima", "o Grupo Vértice"; vazio se a banca não tem dono com nome.
 static func owner_ref(b: Business) -> String:
 	var n := b.owner_name.split(" (")[0].strip_edges()

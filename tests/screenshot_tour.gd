@@ -51,6 +51,10 @@ func _process(_delta: float) -> bool:
 				game.set_speed(2)
 			if frames == 400:
 				shot("03_feira")
+				game.campaign.flags["tut_step"] = 9   # REF-21: passo "Estoque": a seta aponta o botão do rodapé
+			if frames == 406:
+				shot("03b_seta_botao")
+				game.campaign.flags["tut_step"] = 1
 			if frames == 410:
 				main.ui.open_panel("stall", {})
 			if frames == 430:

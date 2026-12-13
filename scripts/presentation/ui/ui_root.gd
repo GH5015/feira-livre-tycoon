@@ -24,6 +24,8 @@ var prompt_box: PanelContainer
 const CHALK := Color("#f4f0e0")
 var speed_buttons: Array = []
 var close_day_btn: Button
+var ui_targets: Dictionary = {}       ## REF-21: id -> botão do HUD que o tutorial pode apontar
+var ui_pointer: UIPointer
 var energy_bar: ColorRect
 var prompt_label: Label
 var status_label: Label
@@ -82,6 +84,9 @@ func _ready() -> void:
 	root.add_child(panel_layer)
 	_build_dialogue()
 	_build_haggle()
+	ui_pointer = UIPointer.new()   # REF-21: acima dos painéis, abaixo dos menus
+	ui_pointer.ui = self
+	root.add_child(ui_pointer)
 	menu_layer = Control.new()
 	menu_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	menu_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE   ## vazia durante o jogo: não pode engolir cliques
@@ -173,6 +178,8 @@ func _build_hud() -> void:
 		speed_buttons.append(b)
 	close_day_btn = UIKit.button("Encerrar dia", _close_day)
 	close_day_btn.icon = Art.icon_x("check", 2)
+	ui_targets["close_day"] = close_day_btn
+	ui_targets["speed"] = speed_buttons[mini(2, speed_buttons.size() - 1)]
 	row.add_child(close_day_btn)
 	var mb := UIKit.button("", func() -> void: _toggle_pause_menu())
 	mb.icon = Art.icon_x("menu", 2)
@@ -228,6 +235,7 @@ func _build_hud() -> void:
 		btn.tooltip_text = "%s (tecla %s)" % [entry[2], entry[3]]
 		dock.add_child(btn)
 		dock_buttons[str(entry[0])] = btn
+		ui_targets[str(entry[0])] = btn
 
 	var tp := PanelContainer.new()
 	tp.set_anchors_preset(Control.PRESET_TOP_RIGHT)

@@ -60,6 +60,20 @@ func _process(_delta: float) -> bool:
 					(ui.dock_buttons[id] as Button).pressed.emit()
 					if ui.current_panel != null:
 						errors.append("botão %s não fechou o painel" % id)
+				# REF-19: preço digitado no painel da banca
+				ui.open_panel("stall")
+				var pbz: Business = game.campaign.player_business()
+				var rows: Dictionary = ui.current_panel._rows
+				if not rows.is_empty():
+					var pid0: String = rows.keys()[0]
+					ui.current_panel._commit_price(pid0, rows[pid0]["price"], "9,90")
+					if int(pbz.prices.get(pid0, 0)) != 990:
+						errors.append("preço digitado não foi aplicado (%s)" % pbz.prices.get(pid0, 0))
+				ui.close_panel()
+				# REF-21: a seta acha o botão que o passo atual pede
+				var tid := Tutorial.ui_target(game.campaign)
+				if tid != "" and tid != "unload" and tid != "xepa" and ui.ui_pointer.find_target() == null:
+					errors.append("seta não achou o botão %s" % tid)
 				# REF-20: caderno e missões recolhem e voltam
 				ui.tutorial_panel._refresh()   # passo atual já mostrado (passo novo reabre o caderno de propósito)
 				ui.tutorial_panel.toggle_collapsed()

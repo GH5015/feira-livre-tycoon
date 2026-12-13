@@ -91,11 +91,13 @@ func _build_stock(pb: Business) -> void:
 	var cart_items := pb.inventory.products_in("carrinho")
 	var ub := UIKit.icon_button("crate", "Descarregar carrinho na banca (%d itens)" % cart_items.size(), _unload)
 	ub.disabled = cart_items.is_empty() or not _near()
+	ub.set_meta("tut_target", "unload")   # REF-21
 	if not _near():
 		ub.tooltip_text = "Você precisa estar na banca."
 	top.add_child(ub)
 	var xb := UIKit.button("Xepa: %s" % ("LIGADA" if pb.xepa else "desligada"), func() -> void:
 		Game.act(BusinessService.set_xepa(c(), pb.id, not pb.xepa)); rebuild())
+	xb.set_meta("tut_target", "xepa")
 	xb.tooltip_text = "Depois das %s: todos os preços com %s de desconto. Atrai caçadores de xepa e desova o perecível." % [Clock.hhmm(int(c().cfg("xepa_from", 720))), Money.pct(c().xepa_discount(), 0)]
 	top.add_child(xb)
 	if Lessons.auto_haggle_unlocked(c()) or pb.auto_haggle > 0:
@@ -123,8 +125,8 @@ func _build_stock(pb: Business) -> void:
 	content.add_child(UIKit.label(att, 15, UIKit.MUTED))
 	content.add_child(UIKit.separator())
 
-	var g := UIKit.grid(11, 10, 5)
-	for h in ["", "Produto", "Carrinho", "Banca", "Chegando", "Frescor", "Custo méd.", "Seu preço", "Ref.", "Margem", "Exposto"]:
+	var g := UIKit.grid(12, 10, 5)
+	for h in ["", "Produto", "Carrinho", "Banca", "Chegando", "Frescor", "Custo méd.", "Seu preço", "Menor na feira", "Ref.", "Margem", "Exposto"]:
 		g.add_child(UIKit.label(h, 15, UIKit.MUTED, true))
 	var shown := _visible_products(pb)
 	for pid in shown:
@@ -146,17 +148,27 @@ func _build_stock(pb: Business) -> void:
 		g.add_child(fresh_box)
 		row["cost"] = UIKit.label("", 15)
 		g.add_child(row["cost"])
+		# REF-19: um controle por linha. Clique e digite; roda do mouse ±10 centavos (Shift ±50);
+		# os botões − e + fazem o mesmo para quem não tem roda.
 		var pr := UIKit.hbox(2)
-		pr.add_child(UIKit.button("-50", func() -> void: _bump_price(pid, -50)))
-		pr.add_child(UIKit.button("-10", func() -> void: _bump_price(pid, -10)))
-		var pl := UIKit.label("", 16, UIKit.INK, true)
-		pl.custom_minimum_size.x = 86
-		pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		row["price"] = pl
-		pr.add_child(pl)
-		pr.add_child(UIKit.button("+10", func() -> void: _bump_price(pid, 10)))
-		pr.add_child(UIKit.button("+50", func() -> void: _bump_price(pid, 50)))
+		pr.add_child(_step_button("-", pid, -1))
+		var pe := LineEdit.new()
+		pe.custom_minimum_size.x = 104
+		pe.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pe.add_theme_font_size_override("font_size", 16)
+		pe.select_all_on_focus = true
+		pe.tooltip_text = "Clique e digite o preço (ex.: 8,50) e Enter.\nRoda do mouse: ±10 centavos · Shift + roda: ±50."
+		pe.text_submitted.connect(func(t: String) -> void: _commit_price(pid, pe, t))
+		pe.focus_exited.connect(func() -> void: _commit_price(pid, pe, pe.text))
+		pe.gui_input.connect(func(ev: InputEvent) -> void: _price_wheel(pid, pe, ev))
+		row["price"] = pe
+		pr.add_child(pe)
+		pr.add_child(_step_button("+", pid, 1))
 		g.add_child(pr)
+		var low_l := UIKit.label("", 15)
+		low_l.mouse_filter = Control.MOUSE_FILTER_STOP
+		row["low"] = low_l
+		g.add_child(low_l)
 		var ref_l := UIKit.label("", 14, UIKit.MUTED)
 		ref_l.tooltip_text = "Preço de referência na região (o freguês sensível a preço compara com ele) e o preço sugerido, que aprende com as vendas do último dia."
 		ref_l.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -174,7 +186,7 @@ func _build_stock(pb: Business) -> void:
 	var sc := scroll_area("estoque", 430)
 	sc.add_child(g)
 	content.add_child(sc)
-	content.add_child(UIKit.label("Atalhos: G = pregão · F = finanças · M = concorrência · Os preços já aparecem nas plaquinhas da banca.", 14, UIKit.MUTED))
+	content.add_child(UIKit.label("Preço: clique e digite (ex.: 8,50) ou use a roda do mouse (Shift = ±50). Os preços já aparecem nas plaquinhas da banca.", 14, UIKit.MUTED))
 
 
 ## Preenche as células variáveis de uma linha (usado na montagem e nas atualizações).
@@ -195,12 +207,54 @@ func _fill_row(pb: Business, pid: String, row: Dictionary) -> void:
 	var cost := pb.inventory.avg_cost(pid)
 	(row["cost"] as Label).text = Money.fmt(cost) if cost > 0 else "-"
 	var price := int(pb.prices.get(pid, 0))
-	(row["price"] as Label).text = Money.fmt(price)
+	var pe: LineEdit = row["price"]
+	if not pe.has_focus():   # não atropela quem está digitando
+		pe.text = Money.fmt(price)
+	var low := CustomerLines.lowest_rival(c(), pid, pb)
+	var ll: Label = row["low"]
+	if low.is_empty():
+		ll.text = "—"
+		ll.tooltip_text = "Nenhuma outra banca vende isso hoje."
+		UIKit.set_color(ll, UIKit.MUTED)
+	else:
+		var lp := int(low["price"])
+		var who := (low["business"] as Business).owner_name.split(" (")[0]
+		ll.text = "%s · %s" % [Money.fmt(lp), who]
+		ll.tooltip_text = "Mais barato que o seu: o freguês sensível a preço vai lá." if lp < price else "Seu preço é o menor (ou empata) na feira."
+		UIKit.set_color(ll, UIKit.RED if lp < price else UIKit.GREEN)
 	(row["ref"] as Label).text = "%s · sug. %s" % [Money.fmt(c().reference_price(pid)), Money.fmt(BusinessService.suggested_price(c(), c().player_business(), pid))]
 	var margin := (float(price - cost) / float(price)) if price > 0 and cost > 0 else 0.0
 	var ml: Label = row["margin"]
 	ml.text = Money.pct(margin, 0) if cost > 0 else "-"
 	UIKit.set_color(ml, UIKit.GREEN if margin > 0.2 else (UIKit.RED if margin < 0.05 else UIKit.INK))
+
+
+func _step_button(text: String, pid: String, dir: int) -> Button:
+	var b := UIKit.button(text, func() -> void:
+		_bump_price(pid, dir * (50 if Input.is_key_pressed(KEY_SHIFT) else 10)))
+	b.custom_minimum_size.x = 30
+	b.tooltip_text = "%s10 centavos (Shift: %s50)" % ["−" if dir < 0 else "+", "−" if dir < 0 else "+"]
+	return b
+
+
+func _commit_price(pid: String, pe: LineEdit, text: String) -> void:
+	var v := Money.parse(text)
+	if v < 0:
+		EventBus.notify("Preço inválido: use reais e centavos, como 8,50.", "error")
+	elif v != int(c().player_business().prices.get(pid, 0)):
+		_set_price(pid, Money.round_to(v, 10))
+	pe.release_focus()
+	pe.text = Money.fmt(int(c().player_business().prices.get(pid, 0)))
+
+
+func _price_wheel(pid: String, pe: LineEdit, ev: InputEvent) -> void:
+	var mb := ev as InputEventMouseButton
+	if mb == null or not mb.pressed:
+		return
+	if mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		var step := 50 if mb.shift_pressed else 10
+		_bump_price(pid, step if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -step)
+		pe.accept_event()   # a roda não rola a lista enquanto o mouse está no preço
 
 
 ## Ajusta o preço a partir do valor atual (não do valor da última montagem).

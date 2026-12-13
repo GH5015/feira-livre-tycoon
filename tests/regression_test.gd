@@ -25,7 +25,7 @@ var serving_entries := 0
 var last_state := -1
 var lost0 := 0
 var rep0 := 0.0
-var label_ref: Label = null
+var label_ref: Control = null
 var scroll_ref: ScrollContainer = null
 var slot_hash := ""
 

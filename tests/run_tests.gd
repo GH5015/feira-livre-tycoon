@@ -16,7 +16,7 @@ func _initialize() -> void:
 		"test_market_share", "test_demand_reacts_to_price", "test_ai_restocks_and_prices",
 		"test_freight_delivery_arrives", "test_day_close_report", "test_save_load_roundtrip",
 		"test_simulated_week", "test_debt_payment_and_quests", "test_epilogue_and_vertice_retreat", "test_ai_invests_and_price_war",
-		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty", "test_no_arbitrage", "test_ai_fair_share", "test_branch_economy", "test_phase4", "test_customer_lines",
+		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty", "test_no_arbitrage", "test_ai_fair_share", "test_branch_economy", "test_phase4", "test_customer_lines", "test_price_field_and_ui_target",
 	]
 	for t in tests:
 		_current = t
@@ -972,6 +972,32 @@ func test_branch_economy() -> void:
 
 
 ## Fase 4: regra de pechincha (GD-13), metas da região (GD-11) e lições da Cida (GD-10).
+func test_price_field_and_ui_target() -> void:
+	# REF-19: o campo de preço aceita o jeito brasileiro de escrever
+	check(Money.parse("8,50") == 850 and Money.parse("R$ 8,50") == 850 and Money.parse("8.5") == 850, "preço digitado: 8,50 / R$ 8,50 / 8.5")
+	check(Money.parse("12") == 1200 and Money.parse("1.234,50") == 123450, "preço inteiro e com milhar")
+	check(Money.parse("abc") == -1 and Money.parse("") == -1 and Money.parse("-3") == -1, "preço inválido é recusado")
+	var c := new_campaign(2223)
+	var pb := c.player_business()
+	var jorge := c.get_business("seu_jorge")
+	for b in [pb, jorge]:
+		PurchaseService.buy(c, b.id, "tonhao", "tomate", 1, "carry")
+		BusinessService.unload_cart(c, b.id)
+		b.is_open = true
+	jorge.prices["tomate"] = 640
+	var low := CustomerLines.lowest_rival(c, "tomate", pb)
+	check(not low.is_empty() and low["business"] == jorge and int(low["price"]) <= 640, "menor na feira vem do concorrente, não da própria banca")
+	# REF-21: passos que pedem um botão apontam para ele
+	var seen := {}
+	for st in Tutorial.STEPS:
+		if st.has("ui"):
+			seen[st["ui"]] = true
+	for id in ["speed", "inventory", "market", "finance", "close_day", "employees", "suppliers", "upgrades", "unload", "xepa"]:
+		check(seen.has(id), "algum passo do tutorial aponta para o botão %s" % id)
+	c.flags["tut_off"] = true
+	check(Tutorial.ui_target(c) == "", "tutorial desligado não aponta nada")
+
+
 func test_customer_lines() -> void:
 	# REF-22: a fala de preço cita o concorrente mais barato de verdade
 	var c := new_campaign(2222)

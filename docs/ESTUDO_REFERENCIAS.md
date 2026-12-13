@@ -309,6 +309,7 @@ Esforço: **P** até 2 dias, **M** 3 a 7 dias, **G** mais que isso. "Balanço" d
 - **Pronto quando:** todos os painéis abrem e fecham só com o mouse, e o `smoke_test` clica em cada ícone. É a base do UX-05 (controle) e do Steam Deck.
 
 **REF-19 · Preço mais fácil de mexer na banca** — Big Ambitions (faixa sugerida a partir do menor preço rival) · P–M
+- **Feito em 13/12/2026** (seção I da auditoria).
 - **Proposta:** um controle de preço por linha: clicar no valor para digitar, roda do mouse para ±10 centavos e Shift para ±50. Os 4 botões saem. Entra uma coluna "menor na feira" com o nome de quem cobra, e a margem fica verde/amarela/vermelha.
 - **Pronto quando:** dá para ajustar os 8 preços sem sair do painel e sem abrir o M, e o teste de interface cobre digitar, rolar e teclas.
 
@@ -318,6 +319,7 @@ Esforço: **P** até 2 dias, **M** 3 a 7 dias, **G** mais que isso. "Balanço" d
 - **Pronto quando:** em 1280, 1600 e 1920 px nenhuma placa de rua, banca ou botão fica coberto (verificado pelo `screenshot_tour`).
 
 **REF-21 · Seta que aponta botões** — Big Ambitions e Capitalism 2 · P–M
+- **Feito em 13/12/2026** (seção I da auditoria).
 - **Proposta:** o campo `target` do tutorial passa a aceitar um botão de painel (por exemplo "Usar preços sugeridos", "Descarregar carrinho", "Encerrar dia"), com um contorno pulsante. Cada passo ganha uma frase para o erro mais comum ("esse produto já está na banca").
 - **Pronto quando:** todos os passos que pedem um clique na interface apontam o botão, e o tour mostra o destaque.
 

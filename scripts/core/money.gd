@@ -26,3 +26,16 @@ static func round_to(cents: int, step: int = 10) -> int:
 static func pct(v: float, decimals: int = 1) -> String:
 	var fmt_str := "%." + str(decimals) + "f%%"
 	return fmt_str % (v * 100.0)
+
+
+## Lê um preço digitado: "8,50", "8.5", "R$ 8,50", "8" (reais). Devolve centavos, ou -1 se inválido.
+static func parse(text: String) -> int:
+	var t := text.strip_edges().replace("R$", "").replace(" ", "")
+	if t.count(",") == 1:
+		t = t.replace(".", "").replace(",", ".")   # "1.234,50" → "1234.50"
+	if t == "" or not t.is_valid_float():
+		return -1
+	var v := t.to_float()
+	if v < 0.0:
+		return -1
+	return int(round(v * 100.0))
