@@ -240,11 +240,15 @@ static func _react_to_share(c: Campaign, b: Business, history: Array) -> void:
 			markups[pid] = clampf(float(markups[pid]) - 0.06, 1.15, 2.2)
 		b.ai["aggressiveness"] = minf(0.95, float(b.ai.get("aggressiveness", base_aggr)) + 0.15)
 		if str(b.ai.get("mode", "")) != "guerra de preços":
+			b.ai["war_since"] = c.day()   # REF-24: o HUD mostra há quantos dias dura
 			c.emit("COMPETITOR_PRICE_WAR", {"business_id": b.id, "name": b.name})
 		b.ai["mode"] = "guerra de preços"
 	else:
 		b.ai["aggressiveness"] = lerpf(float(b.ai.get("aggressiveness", base_aggr)), base_aggr, 0.3)
+		if str(b.ai.get("mode", "")) == "guerra de preços":
+			c.emit("COMPETITOR_TRUCE", {"business_id": b.id, "name": b.name, "days": c.day() - int(b.ai.get("war_since", c.day())) + 1})
 		b.ai["mode"] = ""
+		b.ai.erase("war_since")
 	b.ai["markups"] = markups
 
 

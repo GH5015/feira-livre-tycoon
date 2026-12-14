@@ -360,6 +360,15 @@ func _refresh_tracker(open_now: bool = false) -> void:
 		tracker.add_child(UIKit.label(("★ " if q.get("main", false) else "● ") + str(q["title"]), 16, UIKit.BLUE, true))
 		if tracker_open:
 			tracker.add_child(UIKit.wrap_label(str(q["desc"]), 16, UIKit.INK, 350))
+	# REF-24: táticas dos rivais em andamento, com os dias
+	var tactics := RivalLines.active_tactics(Game.campaign)
+	if not tactics.is_empty():
+		tracker.add_child(UIKit.icon_label("share", "Concorrência", 16, UIKit.WOOD_DARK, true, 2))
+		for t in tactics:
+			var row := UIKit.hbox(6)
+			row.add_child(UIKit.icon(str(t["icon"]), 2))
+			row.add_child(UIKit.wrap_label(str(t["text"]), 15, UIKit.RED, 320))
+			tracker.add_child(row)
 	if tracker_panel:
 		tracker_panel.reset_size()
 
@@ -416,6 +425,8 @@ func open_panel(name: String, ctx: Dictionary = {}) -> void:
 			p = MarketPanel.new()
 		"suppliers":
 			p = SuppliersPanel.new()
+		"chapters":
+			p = ChaptersPanel.new()
 		"inventory":
 			p = InventoryPanel.new()
 		"quests", "help":
@@ -585,6 +596,20 @@ func _check_lessons() -> void:
 	if c == null or in_menu or ended or paused_menu or current_panel != null or not dialogue_current.is_empty() \
 			or not haggle_current.is_empty() or confirm_layer != null or not bool(Sfx.prefs.get("lessons", true)):
 		return
+	# REF-23: a Cida liga oferecendo o próximo capítulo do caderno (uma vez por capítulo)
+	var chap := Tutorial.chapter_due(c)
+	if chap != "":
+		c.flags["chap_called_" + chap] = true
+		var ch := Tutorial.get_chapter(chap)
+		var pages: Array = (ch["intro"] as Array).duplicate()
+		show_dialogue({"speaker": "Dona Cida (ao telefone) — %s" % str(ch["title"]), "pages": pages,
+			"choices": [{"label": "Vamos lá!", "id": "sim"}, {"label": "Agora não (ligo do orelhão depois)", "id": "nao"}],
+			"on_choice": func(choice: String) -> void:
+				if choice == "sim":
+					Tutorial.start_chapter(Game.campaign, chap)
+				else:
+					_toast("Quando quiser, ligue para a Cida no orelhão (P).", "info")})
+		return
 	var id := Lessons.due(c)
 	if id != "":
 		Lessons.mark(c, id)
@@ -743,13 +768,32 @@ func _on_game_event(type: String, data: Dictionary) -> void:
 		"FEIRA_CLOSED":
 			_toast("A feira acabou. Encerre o dia para ver o resultado.", "info")
 		"COMPETITOR_PRICE_WAR":
-			_toast("%s está perdendo freguesia e baixou os preços. Confira a concorrência (M)." % data.get("name", ""), "warn")
+			_rival_toast(str(data.get("business_id", "")), "guerra", "%s baixou os preços. Confira a concorrência (M)." % data.get("name", ""))
+		"COMPETITOR_TRUCE":
+			_rival_toast(str(data.get("business_id", "")), "tregua", "%s encerrou a guerra de preços depois de %d dias." % [data.get("name", ""), int(data.get("days", 1))])
 		"COMPETITOR_STRATEGY":
-			_toast("%s %s. Veja a concorrência (M)." % [data.get("name", ""), data.get("text", "")], "warn")
+			_rival_toast(str(data.get("business_id", "")), str(data.get("stance", "")), "%s %s. Veja a concorrência (M)." % [data.get("name", ""), data.get("text", "")])
+		"STAFF_POACH":
+			_refresh_tracker()
+			show_dialogue({"speaker": str(data.get("name", "")) + " — ajudante",
+				"pages": ["Posso falar uma coisa? O pessoal do Vértice veio me procurar. Ofereceram %s por dia (aqui eu ganho %s)." % [Money.fmt(int(data.get("offer", 0))), Money.fmt(int(data.get("salary", 0)))],
+					"Eu gosto daqui... mas dinheiro faz falta. Você cobre a proposta?"],
+				"choices": [{"label": "Cubro: %s por dia" % Money.fmt(int(data.get("offer", 0))), "id": "cobrir"}, {"label": "Não cubro", "id": "recusar"}, {"label": "Vou pensar (responder até o fim do dia, em H)", "id": "pensar"}],
+				"on_choice": func(choice: String) -> void:
+					if choice != "pensar":
+						StaffService.answer_poach(Game.campaign, choice)
+						Game.flush()})
+		"STAFF_POACH_RESOLVED":
+			_toast("%s: \u201c%s\u201d" % [data.get("name", ""), data.get("line", "")], "ok" if data.get("stays", false) else "warn")
+			_refresh_tracker()
+		"TUTORIAL_CHAPTER_DONE":
+			_toast("Capítulo \"%s\" aprendido%s. Dona Cida: \"%s\"" % [data.get("title", ""), " (+1 de reputação)" if data.get("first", false) else "", data.get("reward", "")], "ok")
 		"COMPETITOR_UPGRADE":
 			_toast("%s investiu: %s." % [data.get("name", ""), data.get("upgrade", "")], "info")
 		"BUSINESS_CLOSED":
-			_toast("%s fechou as portas (%s)." % [data.get("name", ""), data.get("reason", "")], "story")
+			var bid := str(data.get("business_id", ""))
+			_rival_toast(bid, "rendicao" if bid == "vertice" else "fechou", "%s fechou as portas (%s)." % [data.get("name", ""), data.get("reason", "")], "story")
+			_refresh_tracker()
 		"STORY":
 			if bool(Sfx.prefs.get("playtest_log", false)) and str(data.get("id", "")) in ["victory", "victory_partial", "epilogue", "region_complete"]:
 				PlaytestLog.append(c, "capitulo")
@@ -759,6 +803,13 @@ func _on_game_event(type: String, data: Dictionary) -> void:
 			if bool(Sfx.prefs.get("playtest_log", false)):
 				PlaytestLog.append(c, "fim")
 			_game_over(data)
+
+
+## REF-24: aviso de rival com a fala do dono na frente ("Seu Jorge: “...”") e o fato depois.
+func _rival_toast(business_id: String, event: String, fact: String, kind: String = "warn") -> void:
+	var q := RivalLines.quote(Game.campaign, business_id, event)
+	_toast((q + "\n" + fact) if q != "" else fact, kind)
+	_refresh_tracker()
 
 
 func _story(id: String, data: Dictionary = {}) -> void:
@@ -776,6 +827,7 @@ func _story(id: String, data: Dictionary = {}) -> void:
 				"on_choice": _on_augusto_choice,
 			})
 		"vertice_opens":
+			_rival_toast("vertice", "chegada", "O Hortifruti Vértice Express abriu na feira.", "story")
 			show_dialogue({
 				"speaker": "Seu Jorge",
 				"pages": [

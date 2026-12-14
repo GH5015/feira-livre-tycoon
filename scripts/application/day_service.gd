@@ -69,6 +69,7 @@ static func start_day(c: Campaign) -> void:
 	_roll_economic_events(c)
 	StaffService.weekly(c)
 	_vertice_return(c)
+	StaffService.poach_check(c)   # REF-24
 	for b in c.active_businesses():
 		ExpansionService.deliver_contracts(c, b)
 	for id in c.employees:
@@ -134,6 +135,7 @@ static func close_day(c: Campaign) -> Dictionary:
 	var day := c.day()
 	var day_start := Clock.day_start(day)
 	var pb := c.player_business()
+	StaffService.poach_expire(c)   # REF-24: proposta do Vértice sem resposta
 	# Despesas diárias de todas as empresas
 	for b in c.active_businesses():
 		ExpansionService.run_branch_day(c, b)

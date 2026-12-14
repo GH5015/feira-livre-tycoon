@@ -70,6 +70,11 @@ func _process(_delta: float) -> bool:
 					if int(pbz.prices.get(pid0, 0)) != 990:
 						errors.append("preço digitado não foi aplicado (%s)" % pbz.prices.get(pid0, 0))
 				ui.close_panel()
+				# REF-23: ligação para a Cida abre a lista de capítulos
+				ui.open_panel("chapters", {})
+				if ui.current_panel == null:
+					errors.append("painel de capítulos da Cida não abriu")
+				ui.close_panel()
 				# REF-21: a seta acha o botão que o passo atual pede
 				var tid := Tutorial.ui_target(game.campaign)
 				if tid != "" and tid != "unload" and tid != "xepa" and ui.ui_pointer.find_target() == null:

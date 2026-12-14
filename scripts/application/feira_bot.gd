@@ -51,6 +51,9 @@ func _has_plan(action: String) -> bool:
 
 ## Antes da feira abrir: compra, descarrega e põe preço.
 func morning(c: Campaign) -> void:
+	# REF-24: proposta do Vértice ao ajudante — o bot cobre, menos o imprudente, que recusa
+	if not (c.flags.get("poach", {}) as Dictionary).is_empty():
+		StaffService.answer_poach(c, "recusar" if strategy == "imprudente" else "cobrir")
 	var b := c.player_business()
 	if (strategy == "imprudente" or strategy == "explorador") and not b.fiado:
 		b.fiado = true

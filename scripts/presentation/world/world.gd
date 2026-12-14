@@ -251,7 +251,7 @@ func _build_npcs() -> void:
 	var phone := InteractPoint.new()
 	phone.position = Vector2(1330, 730)
 	phone.radius = 80.0
-	phone.label_text = "Orelhão: ligar para fornecedores"
+	phone.label_text = "Orelhão: fornecedores ou Dona Cida"
 	phone.action = func() -> void: EventBus.open_panel.emit("suppliers", {})
 	entities.add_child(phone)
 	var phone_draw := Node2D.new()

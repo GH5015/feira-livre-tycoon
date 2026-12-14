@@ -6,7 +6,7 @@ extends PanelContainer
 var ui: Node = null
 var _check_t := 0.0
 var _celebrate := 0.0
-var _shown_step := -1
+var _shown_step := ""
 var _icon: TextureRect
 var _head: Label
 var _title: Label
@@ -16,6 +16,7 @@ var _bar: ProgressBar
 var _ok_btn: Button
 var _skip_btn: Button
 var _fold_btn: Button
+var _off_btn: Button
 var _body: Array[Control] = []   ## some quando recolhido (REF-20)
 var collapsed := false
 
@@ -34,9 +35,8 @@ func _ready() -> void:
 	_fold_btn = UIKit.button("-", toggle_collapsed)
 	_fold_btn.custom_minimum_size.x = 34
 	top.add_child(_fold_btn)
-	var off := UIKit.button("Desligar", _turn_off)
-	off.tooltip_text = "Desliga o tutorial (pode religar no menu de pausa)."
-	top.add_child(off)
+	_off_btn = UIKit.button("Desligar", _turn_off)
+	top.add_child(_off_btn)
 	_bar = ProgressBar.new()
 	_bar.show_percentage = false
 	_bar.custom_minimum_size = Vector2(0, 9)
@@ -74,6 +74,11 @@ func _ready() -> void:
 	_refresh()
 
 
+## Identifica o passo mostrado (primeiro dia ou objetivo de capítulo).
+func _step_key(c: Campaign) -> String:
+	return "%d|%s|%d" % [Tutorial.step_index(c), Tutorial.chapter_id(c), Tutorial.goal_index(c) if Tutorial.chapter_id(c) != "" else 0]
+
+
 func _c() -> Campaign:
 	return Game.campaign
 
@@ -84,6 +89,8 @@ func _migrate(c: Campaign) -> void:
 		if int(c.flags.get("days_closed", 0)) > 0 or c.day() > 1:
 			Tutorial.turn_off(c)
 		c.flags["tut_step"] = 0
+		c.flags["tut_v"] = 2
+	Tutorial.migrate(c)   # REF-23: roteiro antigo de 18 passos
 
 
 func _process(delta: float) -> void:
@@ -103,7 +110,7 @@ func _process(delta: float) -> void:
 		_check_t = 0.25
 		if Tutorial.active(c) and Tutorial.is_done(c, ui.world):
 			_complete()
-		elif Tutorial.step_index(c) != _shown_step or visible != Tutorial.active(c):
+		elif _step_key(c) != _shown_step or visible != Tutorial.active(c):
 			_refresh()
 
 
@@ -129,21 +136,26 @@ func _refresh() -> void:
 	visible = c != null and Tutorial.active(c)
 	if not visible:
 		return
-	var i := Tutorial.step_index(c)
-	if i != _shown_step:
+	var key := _step_key(c)
+	if key != _shown_step:
 		collapsed = false   # passo novo sempre aparece inteiro
-	_shown_step = i
+	_shown_step = key
 	var st := Tutorial.current(c)
+	var pr := Tutorial.progress(c)
+	_bar.max_value = int(pr[1])
+	var chap := Tutorial.get_chapter(str(st.get("chapter", "")))
 	if collapsed:
-		_head.text = "Cida %d/%d: %s" % [i + 1, Tutorial.STEPS.size(), str(st["title"])]
+		_head.text = "Cida %d/%d: %s" % [int(pr[0]), int(pr[1]), str(st["title"])]
+	elif not chap.is_empty():
+		_head.text = "%s · %d de %d" % [str(chap["title"]), int(pr[0]), int(pr[1])]
 	else:
-		_head.text = "Caderno da Cida · passo %d de %d" % [i + 1, Tutorial.STEPS.size()]
+		_head.text = "Caderno da Cida · passo %d de %d" % [int(pr[0]), int(pr[1])]
 	for n in _body:
 		n.visible = not collapsed
 	_fold_btn.text = "+" if collapsed else "-"
 	_fold_btn.tooltip_text = "Mostrar o passo inteiro" if collapsed else "Recolher o caderno numa linha"
 	custom_minimum_size.x = 0.0 if collapsed else 470.0
-	_bar.value = i
+	_bar.value = int(pr[0]) - 1
 	_icon.texture = Art.icon(str(st["icon"]))
 	_title.text = str(st["title"])
 	_title.add_theme_color_override("font_color", UIKit.BLUE)
@@ -152,6 +164,9 @@ func _refresh() -> void:
 	var info: bool = st["kind"] == "info"
 	_ok_btn.visible = info
 	_skip_btn.visible = not info
+	_skip_btn.text = "Pular" if not chap.is_empty() else "Pular passo"
+	_off_btn.text = "Depois" if not chap.is_empty() else "Desligar"
+	_off_btn.tooltip_text = "Guarda o capítulo para depois: é só ligar para a Cida no orelhão." if not chap.is_empty() else "Desliga o tutorial (pode religar no menu de pausa)."
 	reset_size()
 
 
@@ -170,6 +185,12 @@ func _skip() -> void:
 
 
 func _turn_off() -> void:
-	Tutorial.turn_off(_c())
+	var c := _c()
+	if Tutorial.chapter_id(c) != "":
+		c.flags["chap_active"] = ""
+		EventBus.notify("Capítulo guardado. Para continuar, ligue para a Cida no orelhão (P).", "info")
+		_refresh()
+		return
+	Tutorial.turn_off(c)
 	EventBus.notify("Tutorial desligado. Dá para religar no menu de pausa (Esc).", "info")
 	_refresh()

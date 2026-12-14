@@ -16,7 +16,7 @@ func _initialize() -> void:
 		"test_market_share", "test_demand_reacts_to_price", "test_ai_restocks_and_prices",
 		"test_freight_delivery_arrives", "test_day_close_report", "test_save_load_roundtrip",
 		"test_simulated_week", "test_debt_payment_and_quests", "test_epilogue_and_vertice_retreat", "test_ai_invests_and_price_war",
-		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty", "test_no_arbitrage", "test_ai_fair_share", "test_branch_economy", "test_phase4", "test_customer_lines", "test_price_field_and_ui_target",
+		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty", "test_no_arbitrage", "test_ai_fair_share", "test_branch_economy", "test_phase4", "test_customer_lines", "test_price_field_and_ui_target", "test_tutorial_chapters", "test_rival_arc", "test_vertice_poach",
 	]
 	for t in tests:
 		_current = t
@@ -378,32 +378,178 @@ func test_ai_invests_and_price_war() -> void:
 func test_tutorial_flow() -> void:
 	var c := new_campaign()
 	check(Tutorial.active(c) and Tutorial.step_index(c) == 0, "tutorial começa no passo 1 em campanha nova")
-	check(Tutorial.STEPS.size() >= 15, "roteiro cobre as mecânicas principais")
+	check(Tutorial.STEPS.size() <= 8, "REF-23: primeiro dia com no máximo 8 passos (%d)" % Tutorial.STEPS.size())
 	var ids := []
 	for st in Tutorial.STEPS:
 		ids.append(st["id"])
 		check(st.has("title") and st.has("text") and st.has("kind"), "passo %s completo" % st["id"])
-	for must in ["cida", "comprar", "montar", "atender", "pregao", "pechincha", "financas", "encerrar", "ajudante", "telefone", "melhorias"]:
-		check(ids.has(must), "tutorial ensina " + must)
+	for must in ["cida", "comprar", "montar", "atender", "pechincha", "encerrar"]:
+		check(ids.has(must), "primeiro dia ensina " + must)
+	# REF-23: nenhum sistema fica sem lição — o que saiu do primeiro dia está num capítulo
+	var taught := ids.duplicate()
+	for ch in Tutorial.CHAPTERS:
+		check(not (ch["goals"] as Array).is_empty() and (ch["goals"] as Array).size() <= 3, "capítulo %s com 1 a 3 objetivos" % ch["id"])
+		for g in ch["goals"]:
+			taught.append(g["id"])
+	for id in Tutorial.OLD_IDS:
+		if id != "fim":
+			check(taught.has(id), "%s continua ensinado (primeiro dia ou capítulo)" % id)
 	# passos de ação concluem pelo estado do jogo
 	c.flags["tut_step"] = ids.find("cida")
 	check(not Tutorial.is_done(c, null), "passo da Cida espera a conversa")
 	c.flags["talked_cida"] = true
 	check(Tutorial.is_done(c, null), "conversar com a Cida conclui o passo")
 	Tutorial.advance(c)
-	check(Tutorial.current(c)["id"] == "tempo", "avança para o passo seguinte")
-	c.flags["tut_step"] = ids.find("financas")
-	Tutorial.note_panel(c, "finance")
-	check(Tutorial.is_done(c, null), "abrir o painel F conclui o passo de finanças")
-	check(Tutorial.target(c) == "", "passo de painel não aponta seta")
-	c.flags["tut_step"] = ids.find("pregao")
-	check(Tutorial.target(c) == "stall", "pregão aponta para a banca")
+	check(Tutorial.current(c)["id"] == "ceasa", "avança para o passo seguinte")
+	c.flags["tut_step"] = ids.find("pechincha")
+	check(Tutorial.target(c) == "stall", "pechincha aponta para a banca")
 	Tutorial.turn_off(c)
 	check(not Tutorial.active(c), "tutorial pode ser desligado")
 	Tutorial.restart(c)
 	check(Tutorial.active(c) and Tutorial.step_index(c) == 0, "tutorial pode ser refeito")
 	c.flags["tut_step"] = Tutorial.STEPS.size()
-	check(not Tutorial.active(c), "tutorial termina após o último passo")
+	check(not Tutorial.active(c), "tutorial termina após o último passo do primeiro dia")
+
+
+func test_tutorial_chapters() -> void:
+	var c := new_campaign(2301)
+	c.flags["tut_step"] = Tutorial.STEPS.size()
+	check(Tutorial.chapter_due(c) == "", "no primeiro dia a Cida não liga")
+	c.flags["days_closed"] = 1
+	check(Tutorial.chapter_due(c) == "ritmo", "depois do primeiro dia a Cida liga para o capítulo do ritmo")
+	# capítulo puxado pelo orelhão: objetivos pedem o gesto de novo
+	c.flags["tut_panel_finance"] = true
+	check(Tutorial.start_chapter(c, "contas"), "começa o capítulo de contas")
+	check(Tutorial.active(c) and Tutorial.current(c)["id"] == "estoque", "primeiro objetivo é o estoque")
+	check(Tutorial.ui_target(c) == "inventory", "seta aponta o botão do estoque")
+	check(not Tutorial.is_done(c, null), "estoque ainda não visto neste capítulo")
+	Tutorial.note_panel(c, "inventory")
+	check(Tutorial.is_done(c, null), "abrir o estoque conclui o objetivo")
+	Tutorial.advance(c)
+	check(Tutorial.current(c)["id"] == "financas" and not Tutorial.is_done(c, null), "finanças vistas antes do capítulo não contam")
+	var rep0 := c.player_business().reputation
+	Tutorial.note_panel(c, "finance")
+	Tutorial.advance(c)
+	check(Tutorial.chapter_done(c, "contas") and Tutorial.chapter_id(c) == "", "capítulo concluído e fechado")
+	check(is_equal_approx(c.player_business().reputation, minf(100.0, rep0 + 1.0)), "primeira vez vale 1 ponto de reputação")
+	check(not Tutorial.active(c), "sem capítulo ativo o caderno some")
+	Tutorial.start_chapter(c, "contas")
+	Tutorial.note_panel(c, "inventory")
+	Tutorial.advance(c)
+	Tutorial.note_panel(c, "finance")
+	Tutorial.advance(c)
+	check(is_equal_approx(c.player_business().reputation, minf(100.0, rep0 + 1.0)), "refazer não dá reputação de novo")
+	# xepa no capítulo só conta ligada
+	c.flags["tut_speed"] = true
+	Tutorial.start_chapter(c, "ritmo")
+	check(Tutorial.current(c)["id"] == "tempo" and not Tutorial.is_done(c, null), "mudar a velocidade antes do capítulo não conta")
+	c.flags["tut_speed"] = true
+	Tutorial.advance(c)
+	Tutorial.advance(c)
+	c.now += 600
+	check(Tutorial.current(c)["id"] == "xepa" and not Tutorial.is_done(c, null), "xepa desligada não conclui")
+	c.player_business().xepa = true
+	check(Tutorial.is_done(c, null), "xepa ligada conclui")
+	# save do roteiro antigo de 18 passos: estava no passo "ajudante" (índice 14)
+	var old := new_campaign(2302)
+	old.flags["tut_step"] = 14
+	Tutorial.migrate(old)
+	check(Tutorial.step_index(old) == Tutorial.STEPS.size(), "save antigo no passo 15: primeiro dia completo")
+	check(Tutorial.chapter_done(old, "ritmo") and Tutorial.chapter_done(old, "contas") and Tutorial.chapter_done(old, "vizinhos"), "capítulos já passados ficam feitos")
+	check(not Tutorial.chapter_done(old, "ajudante") and not Tutorial.chapter_done(old, "telefone"), "capítulos ainda não vistos ficam abertos")
+	var mid := new_campaign(2303)
+	mid.flags["tut_step"] = 2   # estava em "tempo"
+	Tutorial.migrate(mid)
+	check(Tutorial.current(mid)["id"] == "ceasa", "save antigo no passo do relógio continua na CEASA")
+
+
+func test_rival_arc() -> void:
+	# REF-24: toda tática tem ao menos 2 falas
+	for bid in ["seu_jorge", "emporio_fatima", "vertice"]:
+		for ev in ["guerra", "tregua", "preço", "qualidade", "enxugar", "expansão"]:
+			check((RivalLines.LINES[bid][ev] as Array).size() >= 2, "%s tem 2+ falas de %s" % [bid, ev])
+	for ev in ["chegada", "retorno", "rendicao"]:
+		check((RivalLines.LINES["vertice"][ev] as Array).size() >= 2, "Augusto tem 2+ falas de %s" % ev)
+	var c := new_campaign(2401)
+	check(RivalLines.quote(c, "seu_jorge", "guerra").begins_with("Seu Jorge: "), "fala vem com o nome do dono")
+	# ícone da guerra de preços aparece e some no dia certo
+	var j := c.get_business("seu_jorge")
+	var hist: Array = []
+	for i in range(4):
+		hist.append({"day": i + 1, "revenue": 50000 if i < 2 else 20000, "cash": 100000})
+	j.ai["history"] = hist
+	CompetitorAI._react_to_share(c, j, hist)
+	var t := RivalLines.active_tactics(c)
+	check(t.size() >= 1 and str(t[0]["text"]).contains("guerra de preços · 1º dia"), "guerra aparece no dia em que começa: %s" % str(t))
+	c.now += 1440
+	check(str(RivalLines.active_tactics(c)[0]["text"]).contains("2º dia"), "no dia seguinte conta 2 dias")
+	hist.append({"day": 5, "revenue": 50000, "cash": 100000})
+	hist.append({"day": 6, "revenue": 50000, "cash": 100000})
+	CompetitorAI._react_to_share(c, j, hist)
+	var still := false
+	for x in RivalLines.active_tactics(c):
+		if str(x["text"]).contains("guerra"):
+			still = true
+	check(not still, "trégua: o ícone some quando a guerra acaba")
+	# Vértice fora: contagem até a volta
+	c.flags["vertice_return_day"] = c.day() + 3
+	var v := c.get_business("vertice")
+	if v != null:
+		v.active = false
+		var found := false
+		for x in RivalLines.active_tactics(c):
+			if str(x["text"]).contains("volta em 3 dias"):
+				found = true
+		check(found, "Vértice fora mostra quantos dias faltam para voltar")
+
+
+func test_vertice_poach() -> void:
+	var c := new_campaign(2501)
+	var pb := c.player_business()
+	if not c.businesses.has("vertice"):
+		CampaignFactory.add_vertice(c)
+	var v := c.get_business("vertice")
+	v.active = true
+	v.is_open = true
+	var cand := ""
+	for id in c.employees:
+		if not (c.employees[id] as Employee).is_hired():
+			cand = id
+			break
+	check(cand != "" and BusinessService.hire(c, pb.id, cand)["ok"], "contrata um ajudante")
+	var e: Employee = c.employees[cand]
+	e.days_worked = 2
+	for i in range(40):
+		StaffService.poach_check(c)
+	check((c.flags.get("poach", {}) as Dictionary).is_empty(), "ajudante novo (menos de 5 dias) não recebe proposta")
+	e.days_worked = 6
+	for i in range(40):
+		c.flags.erase("poach_last_day")
+		StaffService.poach_check(c)
+		if not (c.flags.get("poach", {}) as Dictionary).is_empty():
+			break
+	var p: Dictionary = c.flags.get("poach", {})
+	check(not p.is_empty() and int(p["offer"]) > e.salary, "Vértice oferece mais que a diária atual")
+	var t := RivalLines.active_tactics(c)
+	var shown := false
+	for x in t:
+		if str(x["text"]).contains("quer levar"):
+			shown = true
+	check(shown, "proposta pendente aparece no HUD")
+	var r := StaffService.answer_poach(c, "cobrir")
+	check(r["ok"] and r["stays"] and e.salary == int(p["offer"]) and e.employer_id == pb.id, "cobrir: fica e passa a ganhar a oferta")
+	for i in range(40):
+		c.flags.erase("poach_last_day")
+		StaffService.poach_check(c)
+	check((c.flags.get("poach", {}) as Dictionary).is_empty(), "quem já ganha a oferta não recebe outra (sem aumento sem fim)")
+	c.flags["poach"] = {"employee_id": e.id, "offer": e.salary + 1000, "day": c.day()}
+	StaffService.poach_expire(c)
+	check(e.employer_id == "" and (c.flags.get("poach", {}) as Dictionary).is_empty(), "sem resposta até o fim do dia: vai para o Vértice")
+	BusinessService.hire(c, pb.id, e.id)
+	c.flags["poach"] = {"employee_id": e.id, "offer": e.salary + 1000, "day": c.day()}
+	r = StaffService.answer_poach(c, "recusar")
+	check(r["ok"] and str(r["line"]) != "" and (e.employer_id == pb.id) == bool(r["stays"]), "recusar tem resposta e o resultado bate com quem ficou")
+
 
 func test_shopper_without_budget() -> void:
 	# TEC-01: quem não pode pagar nem uma unidade não considera a oferta nem pune a banca.
@@ -992,8 +1138,12 @@ func test_price_field_and_ui_target() -> void:
 	for st in Tutorial.STEPS:
 		if st.has("ui"):
 			seen[st["ui"]] = true
+	for ch in Tutorial.CHAPTERS:
+		for g in ch["goals"]:
+			if g.has("ui"):
+				seen[g["ui"]] = true
 	for id in ["speed", "inventory", "market", "finance", "close_day", "employees", "suppliers", "upgrades", "unload", "xepa"]:
-		check(seen.has(id), "algum passo do tutorial aponta para o botão %s" % id)
+		check(seen.has(id), "algum passo ou capítulo do tutorial aponta para o botão %s" % id)
 	c.flags["tut_off"] = true
 	check(Tutorial.ui_target(c) == "", "tutorial desligado não aponta nada")
 

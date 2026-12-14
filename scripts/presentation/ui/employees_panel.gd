@@ -7,6 +7,18 @@ func refresh() -> void:
 	title_label.text = "Funcionários"
 	clear_content()
 	content.add_child(UIKit.wrap_label("Ajudantes atendem a banca quando você não está nela (e em paralelo quando está). Recebem diária no fechamento do dia. Máximo: 2. Toda semana chegam candidatos novos; quem não for contratado vai embora.", 16, UIKit.MUTED, 900))
+	# REF-24: proposta do Vértice esperando resposta (até o fim do dia)
+	var poach: Dictionary = c().flags.get("poach", {})
+	if not poach.is_empty() and c().employees.has(str(poach["employee_id"])):
+		var pe: Employee = c().employees[str(poach["employee_id"])]
+		var box := UIKit.hbox(10)
+		box.add_child(UIKit.icon("person", 2))
+		box.add_child(UIKit.wrap_label("%s recebeu proposta do Vértice: %s por dia (hoje ganha %s). Sem resposta até o fim do dia, vai embora." % [pe.name, Money.fmt(int(poach["offer"])), Money.fmt(pe.salary)], 16, UIKit.RED, 560))
+		box.add_child(UIKit.button("Cobrir (%s)" % Money.fmt(int(poach["offer"])), func() -> void:
+			StaffService.answer_poach(c(), "cobrir"); Game.flush(); rebuild()))
+		box.add_child(UIKit.button("Não cubro", func() -> void:
+			StaffService.answer_poach(c(), "recusar"); Game.flush(); rebuild()))
+		content.add_child(box)
 	var g := UIKit.grid(8, 14, 8)
 	var tips := {
 		"Atendimento": "Freguês atendido sai mais satisfeito (reputação e fidelidade) e, na pechincha, o ajudante tenta contrapropor em vez de perder a venda.",

@@ -329,6 +329,7 @@ Esforço: **P** até 2 dias, **M** 3 a 7 dias, **G** mais que isso. "Balanço" d
 - **Pronto quando:** cada motivo de perda do relatório (faltou, caro, qualidade, fila) tem fala própria, e um teste confere que o preço citado é o da banca vizinha.
 
 **REF-23 · Ensino em capítulos com o orelhão** — Big Ambitions (pontos de "me liga") e Capitalism 2 (tutoriais separados) · M
+- **Feito em 13/12/2026** (seção I da auditoria). Falta medir em playtest o critério do GD-10.
 - **Proposta:**
   - O primeiro dia ensina o essencial: andar, Cida, CEASA, comprar, montar, atender, pechinchar, encerrar (8 passos).
   - Ajudante, pedidos por telefone, melhorias, xepa e concorrência viram "capítulos" que o jogador puxa quando quiser, ligando para a Cida no orelhão que já existe no mapa. A Cida também liga quando o sistema fica importante, como as lições fazem hoje.
@@ -338,6 +339,7 @@ Esforço: **P** até 2 dias, **M** 3 a 7 dias, **G** mais que isso. "Balanço" d
 ### Bloco E: conteúdo (Fase 5)
 
 **REF-24 · Arco de falas dos rivais e do ajudante** — Big Ambitions · M · complementa o REF-06
+- **Feito em 13/12/2026** para as táticas que existem hoje (guerra de preços, posturas, volta e saída do Vértice) e o assédio ao ajudante. As defesas novas do REF-06 ainda não existem; quando entrarem, ganham falas aqui.
 - **Proposta:**
   - Augusto Valença, Seu Jorge e Dona Fátima ganham falas de chegada, aviso, uma por tática (com 2 ou 3 variantes), trégua e rendição.
   - No HUD, um ícone da tática ativa com os dias que faltam ("Vértice: tomate a preço de custo, 4 dias").

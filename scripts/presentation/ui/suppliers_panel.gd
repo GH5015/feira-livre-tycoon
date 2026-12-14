@@ -6,6 +6,17 @@ func refresh() -> void:
 	title_label.text = "Fornecedores — pedidos por telefone"
 	clear_content()
 	var pb := c().player_business()
+	# REF-23: do orelhão também se liga para a Cida e se aprende um capítulo do caderno
+	var cida := UIKit.hbox(10)
+	cida.add_child(UIKit.icon_button("heart", "Ligar para a Dona Cida (aprender um capítulo)", func() -> void:
+		EventBus.open_panel.emit("chapters", {})))
+	var pend := 0
+	for ch in Tutorial.CHAPTERS:
+		if not Tutorial.chapter_done(c(), str(ch["id"])):
+			pend += 1
+	cida.add_child(UIKit.label("%d capítulo%s ainda não aprendido%s" % [pend, "" if pend == 1 else "s", "" if pend == 1 else "s"] if pend > 0 else "Todos os capítulos aprendidos", 14, UIKit.MUTED))
+	content.add_child(cida)
+	content.add_child(UIKit.separator())
 	for sid in c().suppliers:
 		var s: Supplier = c().suppliers[sid]
 		var box := UIKit.vbox(2)
