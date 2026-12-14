@@ -28,15 +28,10 @@ static func purchase(c: Campaign, shopper: Dictionary, business_id: String, prod
 		CreditService.register_fiado(c, c.get_business(business_id), shopper, credit)
 		res["fiado"] = credit
 	shopper["spent"] = int(shopper["spent"]) + qty * price - credit
-	var ref: int = int(ev.get("ref", price))
-	var wtp: float = float(ev.get("wtp", price))
-	var sat := 0.55 + (wtp - float(price)) / float(maxi(ref, 1)) * 0.6
-	sat += (float(res["quality"]) - float(shopper["qd"])) * 0.4
-	sat += 0.08 if haggled else 0.0
-	sat -= wait_minutes * 0.015
-	sat += float(shopper.get("service_bonus", 0.0))
-	sat += 0.1 if credit > 0 else 0.0
-	register_outcome(c, shopper, business_id, clampf(sat, 0.0, 1.0), true)
+	# REF-01: a satisfação vem em termos (preço, frescor, atendimento) para mostrar de onde veio
+	var t := ReputationAxes.terms(ev, price, float(res["quality"]), float(shopper["qd"]), haggled, wait_minutes, float(shopper.get("service_bonus", 0.0)), credit)
+	ReputationAxes.record_sale(c.get_business(business_id), t)
+	register_outcome(c, shopper, business_id, clampf(float(t["total"]), 0.0, 1.0), true)
 	return res
 
 
@@ -64,6 +59,7 @@ static func lost_customer(c: Campaign, business_id: String, reason: String) -> v
 	b.day_stats["lost"] = int(b.day_stats.get("lost", 0)) + 1
 	if reason == "sem_atendimento" or reason == "fila":
 		b.reputation = clampf(b.reputation - 0.25, 0.0, 100.0)
+		ReputationAxes.record_lost(b)
 
 
 ## UX-06: demanda não atendida por produto na banca do jogador.

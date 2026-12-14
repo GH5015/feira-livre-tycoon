@@ -20,6 +20,11 @@ const VERTICE_LINES := [
 ]
 
 
+var tab := 0          ## 0 = visão geral, 1 = por que compram (REF-02)
+var why_pid := ""
+var why_profile := 0
+
+
 func _init() -> void:
 	super._init()
 	listen_all_businesses = true   ## mostra preços e movimento dos concorrentes
@@ -37,6 +42,18 @@ func refresh() -> void:
 		content.add_child(UIKit.separator())
 	else:
 		title_label.text = "Concorrência na Feira da Vila Esperança"
+	var tabs := UIKit.hbox(6)
+	for i in range(2):
+		var names := ["Preços e participação", "Por que compram"]
+		var tb := UIKit.button(("▶ " if i == tab else "") + names[i], func() -> void:
+			tab = i
+			rebuild())
+		tb.set_meta("tut_target", "market_why" if i == 1 else "")
+		tabs.add_child(tb)
+	content.add_child(tabs)
+	if tab == 1:
+		_build_why()
+		return
 	var pb := c().player_business()
 	var shares := c().market_share_today()
 	var g := UIKit.grid(5, 18, 6)
@@ -113,3 +130,118 @@ func refresh() -> void:
 			var mine := int((h["sales"] as Dictionary).get(pb.id, 0))
 			hist += "D%d %s   " % [int(h["day"]), Money.pct(float(mine) / maxf(1.0, tot), 0)]
 		content.add_child(UIKit.label(hist, 15, UIKit.BLUE))
+
+
+
+## REF-02: para um produto e um perfil de freguês típico, por que cada banca atrai ou espanta.
+## A barra sai de DemandModel.utility_parts, o mesmo cálculo que o freguês usa para escolher.
+func _build_why() -> void:
+	var pids: Array = []
+	for pid in c().catalog.order:
+		for b in c().active_businesses():
+			if b.is_open and b.display.has(pid) and b.inventory.qty(pid, "banca") > 0:
+				pids.append(pid)
+				break
+	if pids.is_empty():
+		content.add_child(UIKit.wrap_label("Ninguém tem mercadoria exposta agora. Volte quando a feira estiver montada.", 16, UIKit.MUTED, 760))
+		return
+	if not pids.has(why_pid):
+		why_pid = pids[0] if not pids.has("tomate") else "tomate"
+	why_profile = clampi(why_profile, 0, c().profiles.size() - 1)
+	var prof: CustomerProfile = c().profiles[why_profile]
+	var sel := UIKit.hbox(10)
+	sel.add_child(UIKit.label("Produto:", 15, UIKit.MUTED))
+	sel.add_child(UIKit.button("<", func() -> void: _cycle_pid(pids, -1)))
+	var ph := UIKit.hbox(6)
+	ph.add_child(UIKit.product_icon(why_pid, 2))
+	ph.add_child(UIKit.label(c().catalog.get_product(why_pid).name, 17, UIKit.INK, true))
+	sel.add_child(ph)
+	sel.add_child(UIKit.button(">", func() -> void: _cycle_pid(pids, 1)))
+	sel.add_child(UIKit.label("   Freguês:", 15, UIKit.MUTED))
+	sel.add_child(UIKit.button(prof.name + " (trocar)", func() -> void:
+		why_profile = (why_profile + 1) % c().profiles.size()
+		rebuild()))
+	content.add_child(sel)
+	var shopper := DemandModel.typical_shopper(prof)
+	var rows: Array = []
+	var max_abs := 0.1
+	for b in c().active_businesses():
+		if not b.is_open:
+			continue
+		var parts := DemandModel.utility_parts(c(), shopper, b, why_pid)
+		if parts.is_empty():
+			continue
+		rows.append([b, parts])
+		var pos := 0.0
+		var neg := 0.0
+		for k in WhyBar.ORDER:
+			var v := float(parts[k])
+			if v >= 0.0:
+				pos += v
+			else:
+				neg -= v
+		max_abs = maxf(max_abs, maxf(pos, neg))
+	rows.sort_custom(func(x: Array, y: Array) -> bool: return float(x[1]["total"]) > float(y[1]["total"]))
+	var g := UIKit.grid(4, 14, 6)
+	for h in ["Banca", "Preço", "", "Saldo"]:
+		g.add_child(UIKit.label(h, 15, UIKit.MUTED, true))
+	for r in rows:
+		var b: Business = r[0]
+		var parts: Dictionary = r[1]
+		var nl := UIKit.hbox(6)
+		nl.add_child(UIKit.swatch(b.color))
+		nl.add_child(UIKit.label(b.name, 16, UIKit.BLUE if b.is_player() else UIKit.INK, b.is_player()))
+		g.add_child(nl)
+		g.add_child(UIKit.label(Money.fmt(int(parts["price"])), 15))
+		g.add_child(WhyBar.new(parts, max_abs, b.is_player()))
+		var tot := float(parts["total"])
+		g.add_child(UIKit.label("%+.2f" % tot, 15, UIKit.GREEN if tot > 0.0 else UIKit.RED, true))
+	content.add_child(g)
+	var legend := UIKit.hbox(14)
+	for k in WhyBar.ORDER:
+		var lb := UIKit.hbox(4)
+		var sw := ColorRect.new()
+		sw.color = WhyBar.COLORS[k]
+		sw.custom_minimum_size = Vector2(14, 14)
+		lb.add_child(sw)
+		lb.add_child(UIKit.label({"preco": "Preço (quanto abaixo do que ele pagaria)", "qualidade": "Qualidade do lote", "freguesia": "Freguesia (reputação, fidelidade, pregão, toldo, fila)"}[k], 14, UIKit.INK))
+		legend.add_child(lb)
+	content.add_child(legend)
+	content.add_child(UIKit.wrap_label(_why_hint(rows), 15, UIKit.BLUE, 820))
+	content.add_child(UIKit.wrap_label("O freguês escolhe a banca com o maior saldo (mais um pouco de sorte). À direita do traço, a parcela atrai; à esquerda, espanta.", 14, UIKit.MUTED, 820))
+
+
+func _cycle_pid(pids: Array, d: int) -> void:
+	why_pid = pids[(pids.find(why_pid) + d + pids.size()) % pids.size()]
+	rebuild()
+
+
+## Uma frase comparando a sua banca com a melhor concorrente nesse produto.
+func _why_hint(rows: Array) -> String:
+	var mine: Dictionary = {}
+	var best: Array = []
+	for r in rows:
+		if (r[0] as Business).is_player():
+			mine = r[1]
+		elif best.is_empty():
+			best = r
+	if mine.is_empty():
+		return "Você não está vendendo esse produto agora."
+	if best.is_empty():
+		return "Só você vende esse produto hoje."
+	var other: Dictionary = best[1]
+	var who := (best[0] as Business).owner_name.split(" (")[0]
+	var diffs := {}
+	for k in WhyBar.ORDER:
+		diffs[k] = float(mine[k]) - float(other[k])
+	var worst := "preco"
+	var top := "preco"
+	for k in WhyBar.ORDER:
+		if float(diffs[k]) < float(diffs[worst]):
+			worst = k
+		if float(diffs[k]) > float(diffs[top]):
+			top = k
+	var names := {"preco": "no preço", "qualidade": "na qualidade", "freguesia": "na freguesia"}
+	if float(mine["total"]) >= float(other["total"]):
+		return "Você ganha de %s %s." % [who, names[top]]
+	return "%s ganha de você %s; a sua ganha %s." % [who, names[worst], names[top]] if float(diffs[top]) > 0.0 else "%s ganha de você %s." % [who, names[worst]]

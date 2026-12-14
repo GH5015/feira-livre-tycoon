@@ -153,6 +153,7 @@ Esforço: **P** até 2 dias, **M** 3 a 7 dias, **G** mais que isso. "Balanço" d
 ### Bloco A: apresentação e ensino (Fase 4, sem mexer no balanço)
 
 **REF-01 · Reputação em 4 eixos** — de Big Ambitions · M · balanço: não
+- **Feito em 13/12/2026** (seção I da auditoria). O eixo "Banca" segue informativo até o REF-16.
 - **Hoje:** a satisfação de cada venda (`ShoppingService`, linhas 33 a 38) já é uma soma de termos: preço (disposição a pagar − preço), qualidade contra a exigência do freguês, pechincha, espera na fila, atendimento do ajudante e fiado. Só o total vira reputação e fidelidade; os termos se perdem.
 - **Proposta:** guardar esses termos agrupados em 3 eixos, como média móvel dos últimos dias, e mostrar um quarto só como informação:
   - **Preço justo**: o termo de preço.
@@ -163,6 +164,7 @@ Esforço: **P** até 2 dias, **M** 3 a 7 dias, **G** mais que isso. "Balanço" d
 - **Pronto quando:** a soma dos eixos reproduz a satisfação de cada venda (teste unitário), a `fidelity_test` continua com divergência 0%, e o painel da banca mostra os eixos e a causa do dia.
 
 **REF-02 · Barra "por que compraram"** — de Capitalism 2 · M · balanço: não
+- **Feito em 13/12/2026** (seção I da auditoria).
 - **Hoje:** o painel M mostra preços e participação, mas não o motivo.
 - **Proposta:** para cada produto e banca, decompor a utilidade que `DemandModel.evaluate` calcula, para um freguês típico de cada perfil, em três cores:
   - **Preço**: a disposição a pagar "neutra" menos o preço.
@@ -180,6 +182,7 @@ Esforço: **P** até 2 dias, **M** 3 a 7 dias, **G** mais que isso. "Balanço" d
 - **Pronto quando:** o relatório mostra a faixa de preço e o gargalo, que vão no save e cabem em 7 dias de histórico.
 
 **REF-04 · Caderno de pendências e alertas no caixote** — de Big Ambitions · M · balanço: não
+- **Feito em 13/12/2026** (seção I da auditoria).
 - **Proposta:** uma lista fixa no HUD, com prioridade e prazo:
   - Estoque acabando, com previsão pela velocidade de venda: "alface acaba em ~40 min".
   - Lote vencendo amanhã.

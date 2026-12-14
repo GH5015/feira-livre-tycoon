@@ -75,6 +75,13 @@ func _process(_delta: float) -> bool:
 				if ui.current_panel == null:
 					errors.append("painel de capítulos da Cida não abriu")
 				ui.close_panel()
+				# REF-02: aba "Por que compram" monta com barras
+				ui.open_panel("market", {})
+				ui.current_panel.tab = 1
+				ui.current_panel.rebuild()
+				ui.close_panel()
+				# REF-04: pendências calculam sem erro
+				ui._refresh_pending(true)
 				# REF-21: a seta acha o botão que o passo atual pede
 				var tid := Tutorial.ui_target(game.campaign)
 				if tid != "" and tid != "unload" and tid != "xepa" and ui.ui_pointer.find_target() == null:

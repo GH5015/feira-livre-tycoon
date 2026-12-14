@@ -54,6 +54,10 @@ func _process(_delta: float) -> bool:
 				# REF-21/23/24: capítulo "Estoque e contas" (seta no botão), rival em guerra no quadro
 				game.campaign.flags["tut_step"] = Tutorial.STEPS.size()
 				Tutorial.start_chapter(game.campaign, "contas")
+				# REF-04: banca só com abacaxi (sem estoque): pendência e caixote vazio
+				game.campaign.flags["tour_display"] = Array(game.campaign.player_business().display)
+				game.campaign.player_business().display.assign(["abacaxi"])
+				main.ui._refresh_pending(true)
 				var jz: Business = game.campaign.get_business("seu_jorge")
 				jz.ai["mode"] = "guerra de preços"
 				jz.ai["war_since"] = game.campaign.day()
@@ -65,6 +69,8 @@ func _process(_delta: float) -> bool:
 				shot("03c_orelhao_cida")
 				main.ui.close_panel()
 				game.campaign.flags["chap_active"] = ""
+				game.campaign.player_business().display.assign(game.campaign.flags["tour_display"])
+				game.campaign.flags.erase("tour_display")
 				game.campaign.flags["tut_step"] = 1
 				var jz2: Business = game.campaign.get_business("seu_jorge")
 				jz2.ai["mode"] = ""
@@ -82,6 +88,10 @@ func _process(_delta: float) -> bool:
 				main.ui.open_panel("market", {})
 			if frames == 470:
 				shot("06_mercado")
+				main.ui.current_panel.tab = 1   # REF-02: por que compram
+				main.ui.current_panel.rebuild()
+			if frames == 476:
+				shot("06b_por_que_compram")
 				main.ui.close_panel()
 				main.world.camera.zoom = Vector2(0.5, 0.5)
 			if frames == 500:

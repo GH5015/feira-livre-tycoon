@@ -136,6 +136,7 @@ static func close_day(c: Campaign) -> Dictionary:
 	var day_start := Clock.day_start(day)
 	var pb := c.player_business()
 	StaffService.poach_expire(c)   # REF-24: proposta do Vértice sem resposta
+	ReputationAxes.fold(pb)          # REF-01: eixos da reputação do dia
 	# Despesas diárias de todas as empresas
 	for b in c.active_businesses():
 		ExpansionService.run_branch_day(c, b)

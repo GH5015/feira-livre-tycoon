@@ -16,7 +16,7 @@ func _initialize() -> void:
 		"test_market_share", "test_demand_reacts_to_price", "test_ai_restocks_and_prices",
 		"test_freight_delivery_arrives", "test_day_close_report", "test_save_load_roundtrip",
 		"test_simulated_week", "test_debt_payment_and_quests", "test_epilogue_and_vertice_retreat", "test_ai_invests_and_price_war",
-		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty", "test_no_arbitrage", "test_ai_fair_share", "test_branch_economy", "test_phase4", "test_customer_lines", "test_price_field_and_ui_target", "test_tutorial_chapters", "test_rival_arc", "test_vertice_poach",
+		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty", "test_no_arbitrage", "test_ai_fair_share", "test_branch_economy", "test_phase4", "test_customer_lines", "test_price_field_and_ui_target", "test_tutorial_chapters", "test_rival_arc", "test_vertice_poach", "test_reputation_axes", "test_why_bar", "test_pending",
 	]
 	for t in tests:
 		_current = t
@@ -1146,6 +1146,125 @@ func test_price_field_and_ui_target() -> void:
 		check(seen.has(id), "algum passo ou capítulo do tutorial aponta para o botão %s" % id)
 	c.flags["tut_off"] = true
 	check(Tutorial.ui_target(c) == "", "tutorial desligado não aponta nada")
+
+
+func test_reputation_axes() -> void:
+	# REF-01: os termos somam exatamente a satisfação que a venda sempre usou
+	var ev := {"ref": 800, "wtp": 950.0}
+	var t := ReputationAxes.terms(ev, 900, 0.8, 0.6, true, 4.0, 0.05, 300)
+	var sat := 0.55 + (950.0 - 900.0) / 800.0 * 0.6
+	sat += (0.8 - 0.6) * 0.4
+	sat += 0.08
+	sat -= 4.0 * 0.015
+	sat += 0.05
+	sat += 0.1
+	check(float(t["total"]) == sat, "total dos termos = satisfação da venda (%f = %f)" % [t["total"], sat])
+	check(is_equal_approx(float(t["base"]) + float(t["preco"]) + float(t["frescor"]) + float(t["atendimento"]), sat), "base + eixos reproduz a satisfação")
+	var c := new_campaign(2601)
+	var pb := c.player_business()
+	PurchaseService.buy(c, pb.id, "tonhao", "tomate", 1, "carry")
+	BusinessService.unload_cart(c, pb.id)
+	var rep0 := pb.reputation
+	var shopper := DemandModel.make_shopper(c, c.profiles[0], c.rng)
+	var r := ShoppingService.purchase(c, shopper, pb.id, "tomate", 1, int(pb.prices["tomate"]), {"ref": c.reference_price("tomate"), "wtp": float(pb.prices["tomate"]) * 0.7}, false, 0.0)
+	check(r["ok"] and pb.reputation != rep0, "venda mexe na reputação como antes")
+	ShoppingService.lost_customer(c, pb.id, "fila")
+	var m := ReputationAxes.day_means(pb)
+	check(m.has("preco") and float(m["preco"]) < 0.0, "preço caro aparece negativo no eixo do preço")
+	check(m.has("atendimento") and float(m["atendimento"]) < 0.0, "desistência da fila pesa no atendimento")
+	ReputationAxes.fold(pb)
+	var sc := ReputationAxes.scores(c, pb)
+	check(float(sc["preco"]) < 50.0 and sc.has("banca"), "nota do preço abaixo do neutro; banca informativa presente")
+	check(str(pb.stats.get("rep_pesou", "")).begins_with("Hoje o que mais pesou"), "frase do que mais pesou: %s" % pb.stats.get("rep_pesou", ""))
+
+
+func test_why_bar() -> void:
+	# REF-02: as três parcelas somam a utilidade da decisão, sem o ruído do freguês
+	var c := new_campaign(2701)
+	var pb := c.player_business()
+	for b in [pb, c.get_business("seu_jorge")]:
+		PurchaseService.buy(c, b.id, "tonhao", "tomate", 1, "carry")
+		BusinessService.unload_cart(c, b.id)
+		b.is_open = true
+	pb.attraction_until = c.now + 30
+	c.loyalty[c.profiles[0].id] = {pb.id: 0.4}
+	for prof in c.profiles:
+		var sh := DemandModel.typical_shopper(prof)
+		for b in [pb, c.get_business("seu_jorge")]:
+			var parts := DemandModel.utility_parts(c, sh, b, "tomate", 2)
+			var ev := DemandModel.evaluate(c, sh, b, "tomate", 2)
+			if ev.has("utility") and not parts.is_empty():
+				check(is_equal_approx(float(parts["preco"]) + float(parts["qualidade"]) + float(parts["freguesia"]), float(ev["utility"])), "%s em %s: parcelas = utilidade (%f vs %f)" % [prof.id, b.id, float(parts["total"]), float(ev["utility"])])
+	var hunter := DemandModel.typical_shopper(c.profiles[0])
+	hunter["xepa_hunter"] = true
+	var ph := DemandModel.utility_parts(c, hunter, pb, "tomate")
+	var eh := DemandModel.evaluate(c, hunter, pb, "tomate")
+	check(is_equal_approx(float(ph["total"]), float(eh["utility"])), "caçador de xepa: teto entra no preço e a soma bate")
+
+
+func test_pending() -> void:
+	# REF-04: cada pendência aparece quando o problema existe e some quando é resolvido
+	var c := new_campaign(2801)
+	var pb := c.player_business()
+	var has := func(kind: String) -> bool:
+		for it in PendingService.list(c):
+			if str(it["kind"]) == kind:
+				return true
+		return false
+	PurchaseService.buy(c, pb.id, "tonhao", "tomate", 1, "carry")
+	BusinessService.unload_cart(c, pb.id)
+	pb.is_open = true
+	c.now = Clock.day_start(c.day()) + 480   # 08:00, feira aberta
+	pb.display.append("abacaxi")
+	check(has.call("estoque"), "produto exposto sem estoque: pendência de estoque")
+	pb.display.erase("abacaxi")
+	pb.day_stats["sold_units"] = {"tomate": 30}
+	check(PendingService.minutes_left(c, pb, "tomate") > 0 and has.call("estoque"), "tomate vendendo rápido: acaba em menos de uma hora")
+	pb.day_stats["sold_units"] = {}
+	check(not has.call("estoque"), "sem pressa de venda, sem pendência de estoque")
+	var lot := InventoryLot.create("teste_lote", "alface", 5, "tonhao", c.now, 300, 0.9, "banca")
+	pb.inventory.add_lot(lot, 500)
+	check(has.call("validade"), "lote vencendo em 5 h: pendência de validade")
+	lot.qty = 0
+	check(not has.call("validade"), "lote vendido: pendência some")
+	# parcela: vence no fim do dia múltiplo de 5
+	c.now = Clock.day_start(5) + 600
+	check(has.call("parcela"), "parcela da Cooperativa vencendo hoje")
+	c.flags["loan_paid_window"] = 99999999
+	check(not has.call("parcela"), "parcela paga na janela: some")
+	pb.payables.append({"memo": "teste", "amount": 1000, "since_day": c.day()})
+	check(has.call("contas"), "conta atrasada aparece")
+	pb.payables.clear()
+	check(not has.call("contas"), "conta paga some")
+	var cand := ""
+	for id in c.employees:
+		if not (c.employees[id] as Employee).is_hired():
+			cand = id
+			break
+	BusinessService.hire(c, pb.id, cand)
+	var e: Employee = c.employees[cand]
+	e.present_today = false
+	check(has.call("ajudante"), "ajudante faltou")
+	e.present_today = true
+	check(not has.call("ajudante"), "ajudante presente: some")
+	pb.stats["branch"] = {"since": c.day()}
+	check(has.call("banca2"), "segunda banca sem mercadoria")
+	pb.inventory.add_lot(InventoryLot.create("teste_b2", "batata", 10, "tonhao", c.now, 20000, 0.9, "banca2"), 500)
+	ExpansionService.assign(c, pb.id, e.id, true)
+	check(not has.call("banca2"), "com mercadoria e ajudante: some")
+	pb.stats.erase("branch")
+	pb.stats["contracts"] = [{"supplier_id": "tonhao", "product_id": "batata", "packs": 1, "pack_price": 100, "until": c.day() + 1}]
+	check(has.call("contrato"), "contrato acabando amanhã")
+	pb.stats["contracts"] = []
+	check(not has.call("contrato"), "sem contrato: some")
+	c.flags["poach"] = {"employee_id": e.id, "offer": 99999, "day": c.day()}
+	check(has.call("assedio"), "proposta do Vértice pendente")
+	StaffService.answer_poach(c, "cobrir")
+	check(not has.call("assedio"), "respondida: some")
+	# caixote
+	check(PendingService.stock_level(pb) >= 0, "nível do caixote calculado")
+	pb.display.clear()
+	check(PendingService.stock_level(pb) == 2, "banca sem nada exposto: caixote vazio")
 
 
 func test_customer_lines() -> void:

@@ -32,6 +32,11 @@ var status_label: Label
 var tutorial_panel: TutorialPanel
 var tracker: VBoxContainer
 var tracker_panel: PanelContainer
+var pending_panel: PanelContainer      ## REF-04: caderno de pendências (abaixo do caderno da Cida)
+var pending_box: VBoxContainer
+var pending_open := true
+var _pending_key := ""
+var _pending_t := 0.0
 var tracker_open := false          ## REF-20: missões com descrição (aberto) ou só títulos
 var dock: HBoxContainer
 var dock_buttons: Dictionary = {}  ## id -> Button (REF-18)
@@ -214,10 +219,23 @@ func _build_hud() -> void:
 	status_label = UIKit.shadow(UIKit.label("", 16, Color("#fff6e0"), true))
 	status_label.position = Vector2(16, 92)
 	hud.add_child(status_label)
+	# Coluna da esquerda: caderno da Cida e, embaixo, as pendências (REF-04)
+	var left := VBoxContainer.new()
+	left.position = Vector2(16, 128)
+	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left.add_theme_constant_override("separation", 8)
+	hud.add_child(left)
 	tutorial_panel = TutorialPanel.new()
 	tutorial_panel.ui = self
-	tutorial_panel.position = Vector2(16, 128)
-	hud.add_child(tutorial_panel)
+	left.add_child(tutorial_panel)
+	pending_panel = PanelContainer.new()
+	pending_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pending_panel.modulate = Color(1, 1, 1, 0.94)
+	pending_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	pending_panel.visible = false
+	left.add_child(pending_panel)
+	pending_box = UIKit.vbox(2)
+	pending_panel.add_child(pending_box)
 
 	# REF-18: os painéis abrem pelo mouse também (antes a linha de atalhos era só texto).
 	dock = UIKit.hbox(6)
@@ -326,6 +344,11 @@ func _update_hud() -> void:
 	status_label.text = st
 	var busy := current_panel != null or not dialogue_current.is_empty() or paused_menu
 	tracker_panel.visible = current_panel == null   # REF-20: o painel aberto fica com a tela
+	_pending_t -= get_process_delta_time()
+	if _pending_t <= 0.0:
+		_pending_t = 1.0
+		_refresh_pending()
+	pending_panel.visible = current_panel == null and pending_box.get_child_count() > 0
 	if not busy and world and world.player and world.player.current_target and is_instance_valid(world.player.current_target):
 		var txt := str(world.player.current_target.get_interact_label())
 		if prompt_label.text != txt:
@@ -336,6 +359,60 @@ func _update_hud() -> void:
 		prompt_box.position = Vector2(roundf((vs.x - prompt_box.size.x) / 2.0), vs.y - 190)
 	else:
 		prompt_box.visible = false
+
+
+## REF-04: pendências com prioridade; cada linha abre o painel que resolve. Só remonta quando
+## a lista muda. Recolhido, mostra só o cabeçalho com a contagem.
+func _refresh_pending(force: bool = false) -> void:
+	var items := PendingService.list(Game.campaign)
+	var key := "%s|" % pending_open
+	for it in items:
+		key += str(it["id"]) + ":" + str(it["text"]) + ";"
+	if key == _pending_key and not force:
+		return
+	_pending_key = key
+	UIKit.clear(pending_box)
+	if items.is_empty():
+		return
+	var head := UIKit.hbox(8)
+	var urgent := 0
+	for it in items:
+		if int(it["priority"]) >= 3:
+			urgent += 1
+	var title := UIKit.icon_label("pin", "Pendências (%d%s)" % [items.size(), ", %d urgente%s" % [urgent, "" if urgent == 1 else "s"] if urgent > 0 else ""], 16, UIKit.WOOD_DARK, true, 2)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var tb := UIKit.button("-" if pending_open else "+", func() -> void:
+		pending_open = not pending_open
+		_refresh_pending(true))
+	tb.custom_minimum_size.x = 34
+	head.add_child(tb)
+	pending_box.add_child(head)
+	if not pending_open:
+		pending_panel.reset_size()
+		return
+	var shown := 0
+	for it in items:
+		if shown >= 5:
+			pending_box.add_child(UIKit.label("+ %d outras" % (items.size() - shown), 14, UIKit.MUTED))
+			break
+		var col: Color = UIKit.RED if int(it["priority"]) >= 3 else (Color("#7a3a06") if int(it["priority"]) == 2 else UIKit.INK)
+		var panel := str(it["panel"])
+		var row := UIKit.icon_button(str(it["icon"]), str(it["text"]), func() -> void: _open_pending(panel))
+		row.flat = true
+		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.add_theme_color_override("font_color", col)
+		row.add_theme_font_size_override("font_size", 15)
+		row.tooltip_text = "Clique para abrir onde se resolve."
+		pending_box.add_child(row)
+		shown += 1
+	pending_panel.reset_size()
+
+
+func _open_pending(panel: String) -> void:
+	if in_menu or ended or paused_menu or not dialogue_current.is_empty() or not haggle_current.is_empty() or confirm_layer != null:
+		return
+	open_panel(panel, {})
 
 
 ## REF-20: recolhido mostra só os títulos; aberto mostra o que fazer em cada missão.

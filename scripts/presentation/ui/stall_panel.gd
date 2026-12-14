@@ -123,6 +123,7 @@ func _build_stock(pb: Business) -> void:
 	for e in emps:
 		att += ", %s%s" % [e.name, "" if e.present_today else " (faltou hoje)"]
 	content.add_child(UIKit.label(att, 15, UIKit.MUTED))
+	_build_rep_axes(pb)
 	content.add_child(UIKit.separator())
 
 	var g := UIKit.grid(12, 10, 5)
@@ -187,6 +188,32 @@ func _build_stock(pb: Business) -> void:
 	sc.add_child(g)
 	content.add_child(sc)
 	content.add_child(UIKit.label("Preço: clique e digite (ex.: 8,50) ou use a roda do mouse (Shift = ±50). Os preços já aparecem nas plaquinhas da banca.", 14, UIKit.MUTED))
+
+
+## REF-01: de onde vem a reputação (média dos últimos dias) e o que mais pesou no último.
+func _build_rep_axes(pb: Business) -> void:
+	var sc := ReputationAxes.scores(c(), pb)
+	var tips := {
+		"preco": "Quanto o freguês achou o preço justo, comparado ao que ele estava disposto a pagar.",
+		"frescor": "Qualidade do lote vendido comparada à exigência de cada freguês.",
+		"atendimento": "Espera na fila, ajudante, pechincha e fiado. Quem desiste da fila ou da banca vazia pesa aqui.",
+		"banca": "Melhorias da banca (informativo: ainda não entra na conta da reputação).",
+	}
+	var row := UIKit.hbox(14)
+	row.add_child(UIKit.label("Reputação vem de:", 15, UIKit.INK, true))
+	for k in ["preco", "frescor", "atendimento", "banca"]:
+		var v := float(sc[k])
+		var box := UIKit.hbox(4)
+		box.tooltip_text = tips[k]
+		box.mouse_filter = Control.MOUSE_FILTER_STOP
+		box.add_child(UIKit.label(str(ReputationAxes.NAMES[k]), 14, UIKit.MUTED))
+		var col := Color("#43a047") if v >= 55.0 else (Color("#e53935") if v < 45.0 else Color("#f9a825"))
+		box.add_child(UIKit.bar(v / 100.0, col if k != "banca" else Color("#8d6e63"), 60, 10))
+		row.add_child(box)
+	content.add_child(row)
+	var pesou := str(pb.stats.get("rep_pesou", ""))
+	if pesou != "":
+		content.add_child(UIKit.label(pesou, 15, UIKit.BLUE))
 
 
 ## Preenche as células variáveis de uma linha (usado na montagem e nas atualizações).

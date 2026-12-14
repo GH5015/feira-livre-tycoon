@@ -51,6 +51,12 @@ const LIST := [
 			"Ela precisa de alguém tocando: escolha um ajudante e mande o estoque. A aba Expansão mostra o resultado de cada dia.",
 			"Se ficar no vermelho, mande menos mercadoria, mude os produtos ou ponha alguém melhor de atendimento.",
 		], "action": "Na banca (E), aba Expansão, abra a segunda banca e mande estoque."},
+	{"id": "por_que", "title": "Por que o freguês escolhe",
+		"pages": [
+			"Já reparou que tem freguês que passa direto pela sua banca e compra do vizinho, mesmo mais caro?",
+			"Cada um pesa três coisas: o preço, a qualidade da mercadoria e a freguesia — se conhece e confia na banca. A Dona Fátima vende mais caro porque a dela é melhor; a sua pode ganhar no preço.",
+			"Na concorrência (M) tem a aba \"Por que compram\": escolha um produto e um tipo de freguês e veja o que puxa cada um para cada banca.",
+		], "action": "Abra a concorrência (M), aba \"Por que compram\", e compare o tomate."},
 	{"id": "pechincha_auto", "title": "Regra de pechincha",
 		"pages": [
 			"Você já pechinchou com muita gente. Agora dá para combinar uma regra: até quanto de desconto a banca aceita sozinha.",
@@ -105,6 +111,8 @@ static func _condition(c: Campaign, id: String) -> bool:
 			return not ExpansionService.has_kombi(b) and b.cash() >= ExpansionService.KOMBI_PRICE
 		"banca2":
 			return ExpansionService.has_kombi(b) and ExpansionService.branch(b).is_empty()
+		"por_que":
+			return closed >= 5
 		"pechincha_auto":
 			return auto_haggle_unlocked(c)
 	return false

@@ -25,13 +25,64 @@ static func loyalty_of(c: Campaign, profile_id: String, business_id: String) -> 
 
 ## Disposição a pagar (centavos, float) por uma unidade de uma oferta.
 static func willingness_to_pay(shopper: Dictionary, ref_price: int, quality: float, reputation: float, loyalty: float) -> float:
+	return float(wtp_parts(shopper, ref_price, quality, reputation, loyalty)["full"])
+
+
+## REF-02: a disposição a pagar em etapas — neutra (só o perfil), com a qualidade do lote e
+## com a reputação e a fidelidade. `full` é o valor que a decisão usa.
+static func wtp_parts(shopper: Dictionary, ref_price: int, quality: float, reputation: float, loyalty: float) -> Dictionary:
 	var sens: float = shopper["sens"]
 	var qd: float = shopper["qd"]
 	var qf := 0.7 + 0.6 * quality
 	var w := float(ref_price) * (1.0 + (1.0 - sens) * 0.55)
+	var neutral := w
 	w *= lerpf(1.0, qf, qd)
+	var with_quality := w
 	w *= 1.0 + (reputation - 50.0) / 300.0 + loyalty * 0.12
-	return w
+	return {"neutral": neutral, "quality": with_quality, "full": w}
+
+
+## REF-02: termos somados à utilidade além do preço (fidelidade, pregão, toldo, rádio, fila).
+static func utility_bonus(c: Campaign, b: Business, loyalty: float, queue_len: int) -> float:
+	var u := loyalty * 0.3
+	if b.attraction_until > c.now:
+		u += 0.2 if not b.has_upgrade("megafone") else 0.3
+	if b.has_upgrade("toldo"):
+		u += 0.1
+	# ECO-07: quem ouviu o anúncio na rádio procura a banca anunciada (não só traz gente à feira).
+	if b.is_player() and ExpansionService.ad_active(c, b):
+		u += float(ExpansionService.ADS["radio"]["pull"])
+	u -= queue_len * 0.04
+	return u
+
+
+## REF-02: "por que compraram" — a utilidade de uma oferta para um freguês, sem o ruído
+## individual, em três parcelas que somam o total: preço, qualidade e freguesia.
+## Usa as mesmas funções da decisão (`wtp_parts`, `utility_bonus`). {} sem oferta.
+static func utility_parts(c: Campaign, shopper: Dictionary, b: Business, product_id: String, queue_len: int = 0) -> Dictionary:
+	var offer := b.offer_for(product_id, c.now, c.xepa_discount())
+	if offer.is_empty():
+		return {}
+	var ref := c.reference_price(product_id)
+	var price: int = offer["price"]
+	var loyalty := loyalty_of(c, shopper["profile_id"], b.id)
+	var w := wtp_parts(shopper, ref, float(offer["quality"]), b.reputation, loyalty)
+	var wtp: float = w["full"]
+	var capped := wtp
+	if bool(shopper.get("xepa_hunter", false)) and price > ref * 0.8:
+		capped = minf(wtp, ref * 0.8)
+	var r := float(maxi(ref, 1))
+	var preco := (float(w["neutral"]) - float(price)) / r + (capped - wtp) / r
+	var qualidade := (float(w["quality"]) - float(w["neutral"])) / r
+	var freguesia := (wtp - float(w["quality"])) / r + utility_bonus(c, b, loyalty, queue_len)
+	return {"preco": preco, "qualidade": qualidade, "freguesia": freguesia, "total": preco + qualidade + freguesia,
+		"price": price, "quality": float(offer["quality"]), "wtp": capped}
+
+
+## Freguês "típico" de um perfil: sensibilidade e exigência médias, sem ruído nem limite de dinheiro.
+static func typical_shopper(profile: CustomerProfile) -> Dictionary:
+	return {"profile_id": profile.id, "name": profile.name, "sens": profile.price_sensitivity, "qd": profile.quality_demand,
+		"budget": 1 << 30, "spent": 0, "xepa_hunter": false, "noise": 0.0, "qty_mult": profile.qty_mult}
 
 
 ## Avalia uma oferta de uma banca para um item da lista do cliente.
@@ -58,15 +109,7 @@ static func evaluate(c: Campaign, shopper: Dictionary, b: Business, product_id: 
 	if bool(shopper.get("xepa_hunter", false)) and price > ref * 0.8:
 		wtp = minf(wtp, ref * 0.8)
 	var utility := (wtp - float(price)) / float(maxi(ref, 1))
-	utility += loyalty * 0.3
-	if b.attraction_until > c.now:
-		utility += 0.2 if not b.has_upgrade("megafone") else 0.3
-	if b.has_upgrade("toldo"):
-		utility += 0.1
-	# ECO-07: quem ouviu o anúncio na rádio procura a banca anunciada (não só traz gente à feira).
-	if b.is_player() and ExpansionService.ad_active(c, b):
-		utility += float(ExpansionService.ADS["radio"]["pull"])
-	utility -= queue_len * 0.04
+	utility += utility_bonus(c, b, loyalty, queue_len)
 	utility += float(shopper.get("noise", 0.0))
 	# ECO-03: aceitar o preço é uma probabilidade que cai suavemente em volta da disposição
 	# a pagar (sem "precipício"): ~77% a 85% do wtp, 56% no wtp, ~34% a 115%, ~18% a 130%.

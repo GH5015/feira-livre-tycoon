@@ -202,6 +202,12 @@ func _draw() -> void:
 			for i in range(3):
 				var rr := 20.0 + fmod(_t * 60.0 + i * 30.0, 90.0)
 				draw_arc(Vector2(0, front_y), rr + 40, PI * (0.15 if dir > 0 else 1.15), PI * (0.85 if dir > 0 else 1.85), 24, Color(1, 0.85, 0.2, 1.0 - rr / 110.0), 3.0)
+		# REF-04: caixote baixo na banca do jogador
+		if b.is_player() and b.active and b.is_open:
+			var lvl := PendingService.stock_level(b)
+			if lvl > 0:
+				var cp := Vector2(-W / 2 + 40, table.position.y - 30)
+				_tag_box(cp + Vector2(0, -6), "ESTOQUE BAIXO" if lvl == 1 else "CAIXOTE VAZIO", Color("#e0a020") if lvl == 1 else Color("#e04a35"))
 		if b.is_player() and Game.campaign.is_feira_open() and attendants() == 0:
 			_tag_box(Vector2(0, table.position.y + table.size.y + (24 if dir > 0 else -14)), "SEM ATENDIMENTO", Color("#e04a35"))
 	else:
