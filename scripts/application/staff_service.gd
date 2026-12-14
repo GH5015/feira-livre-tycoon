@@ -87,6 +87,7 @@ static func poach_check(c: Campaign) -> void:
 	var offer := poach_offer(best)
 	c.flags["poach"] = {"employee_id": best.id, "offer": offer, "day": c.day()}
 	c.flags["poach_last_day"] = c.day()
+	VerticeDefense.note(c, "assedio")
 	c.emit("STAFF_POACH", {"employee_id": best.id, "name": best.name, "offer": offer, "salary": best.salary})
 
 

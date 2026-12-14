@@ -71,6 +71,8 @@ static func buy(c: Campaign, business_id: String, supplier_id: String, product_i
 			return {"ok": false, "reason": "O carrinho não aguenta: %.0f/%.0f kg." % [w, c.carry_capacity()]}
 
 	# --- a partir daqui, todas as validações passaram ---
+	if b.is_player():
+		MarketEvents.note_bought(c, supplier_id, product_id, packs)   # REF-05: compra grande
 	var units := p.pack * packs
 	var shelf := p.shelf_life_minutes
 	shelf = int(shelf * shelf_modifier(c, b, p))

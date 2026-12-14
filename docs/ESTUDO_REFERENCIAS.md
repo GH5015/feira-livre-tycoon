@@ -197,6 +197,7 @@ Esforço: **P** até 2 dias, **M** 3 a 7 dias, **G** mais que isso. "Balanço" d
 ### Bloco B: conteúdo e sistemas (Fase 5)
 
 **REF-05 · Eventos de mercado causados pelo jogo** — de Big Ambitions · M · balanço: sim
+- **Feito em 13/12/2026** (seção I da auditoria).
 - **Proposta** (entra no CON-01, "12–15 eventos com decisão"):
   - **Procura reprimida:** produto que nenhuma banca vende numa feira por 3 dias de feira ganha procura extra por alguns dias. Liga com o "não acharam" do UX-06.
   - **Compra grande na CEASA:** levar mais de ~40% do estoque de um fornecedor deixa o produto mais caro e escasso no dia seguinte. É consequência da própria jogada e freia o açambarcamento.
@@ -205,6 +206,7 @@ Esforço: **P** até 2 dias, **M** 3 a 7 dias, **G** mais que isso. "Balanço" d
 - **Pronto quando:** cada evento tem gatilho testado, decisão do jogador e efeito medido no `balance_sim`. Nenhum bot ganha só provocando eventos.
 
 **REF-06 · Vértice com defesas reativas** — de Big Ambitions (linha do tempo e defesas) e Capitalism 2 (caráter da IA) · M · balanço: sim
+- **Feito em 13/12/2026** (seção I da auditoria).
 - **Hoje:** `_vertice_return` aplica a próxima tática da lista; `_vertice_pressure` decide a desistência.
 - **Proposta:** uma linha do tempo de gatilhos ligados ao que **você** faz, cada um com fala do Augusto:
   - **Corte de preço:** se você domina um produto, o Vértice baixa o preço nos seus 3 mais vendidos por N dias.

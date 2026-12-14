@@ -63,7 +63,7 @@ static func utility_parts(c: Campaign, shopper: Dictionary, b: Business, product
 	var offer := b.offer_for(product_id, c.now, c.xepa_discount())
 	if offer.is_empty():
 		return {}
-	var ref := c.reference_price(product_id)
+	var ref := _ref_price(c, product_id)
 	var price: int = offer["price"]
 	var loyalty := loyalty_of(c, shopper["profile_id"], b.id)
 	var w := wtp_parts(shopper, ref, float(offer["quality"]), b.reputation, loyalty)
@@ -88,12 +88,19 @@ static func typical_shopper(profile: CustomerProfile) -> Dictionary:
 ## Avalia uma oferta de uma banca para um item da lista do cliente.
 ## Retorna {ok, utility, wtp, price, quality, qty, haggle_price}.
 ## `rng`: o do próprio freguês (determinístico); sem ele, o da campanha.
+## Preço de referência do freguês; a saturação (REF-05) baixa a expectativa.
+static func _ref_price(c: Campaign, product_id: String) -> int:
+	var ref := c.reference_price(product_id)
+	var m := MarketEffects.ref_mult(c, product_id)
+	return ref if m == 1.0 else int(round(ref * m))
+
+
 static func evaluate(c: Campaign, shopper: Dictionary, b: Business, product_id: String, queue_len: int = 0, rng: RandomNumberGenerator = null) -> Dictionary:
 	var offer := b.offer_for(product_id, c.now, c.xepa_discount())
 	if offer.is_empty():
 		return {"ok": false, "reason": "sem oferta"}
 	var p := c.catalog.get_product(product_id)
-	var ref := c.reference_price(product_id)
+	var ref := _ref_price(c, product_id)
 	var quality: float = offer["quality"]
 	var price: int = offer["price"]
 	# Quem não tem dinheiro nem para uma unidade não considera a oferta (evita voltar à banca em loop).
@@ -189,6 +196,7 @@ static func make_shopper(c: Campaign, profile: CustomerProfile, rng: RandomNumbe
 			w *= 2.5
 		if c.weather.get("id", "") == "calor" and pd.category == "frutas":
 			w *= 1.4
+		w *= MarketEffects.demand_mult(c, pd.id)   # REF-05: procura reprimida
 		candidates.append(pd.id)
 		weights.append(w)
 	var shopping_list: Array[String] = []

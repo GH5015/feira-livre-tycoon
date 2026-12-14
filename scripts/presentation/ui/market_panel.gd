@@ -130,6 +130,28 @@ func refresh() -> void:
 			var mine := int((h["sales"] as Dictionary).get(pb.id, 0))
 			hist += "D%d %s   " % [int(h["day"]), Money.pct(float(mine) / maxf(1.0, tot), 0)]
 		content.add_child(UIKit.label(hist, 15, UIKit.BLUE))
+	_build_radio()
+
+
+## REF-05: eventos de mercado em vigor e as últimas notícias da rádio da feira.
+func _build_radio() -> void:
+	var evs := MarketEvents.active_list(c())
+	var news := MarketEvents.radio_list(c())
+	if evs.is_empty() and news.is_empty():
+		return
+	content.add_child(UIKit.separator())
+	content.add_child(UIKit.icon_label("megaphone", "Rádio da feira", 19, UIKit.WOOD_DARK, true, 2))
+	for ev in evs:
+		var tag := str({"procura": "Procura", "compra_grande": "CEASA", "saturacao": "Saturação"}.get(str(ev["kind"]), ""))
+		content.add_child(UIKit.wrap_label("%s (até o dia %d): %s" % [tag, int(ev["until_day"]), ev["text"]], 15, UIKit.RED if str(ev["kind"]) != "procura" else UIKit.GREEN, 860))
+	var live := {}
+	for ev in evs:
+		live[str(ev["text"])] = true
+	var shown := news.filter(func(n: Dictionary) -> bool: return not live.has(str(n["text"])))
+	shown = shown.slice(maxi(0, shown.size() - 5))
+	shown.reverse()
+	for n in shown:
+		content.add_child(UIKit.label("Dia %d · %s" % [int(n["day"]), n["text"]], 14, UIKit.MUTED))
 
 
 

@@ -170,6 +170,9 @@ static func run_branch_day(c: Campaign, b: Business) -> Dictionary:
 		service += e.atendimento
 	service /= staff.size()
 	var n := int(round(float(c.cfg("branch_customers", 45)) * float(m.get("crowd", 1.0)) * minf(speed, 2.2) / 1.6 * float(c.weather.get("customer_mult", 1.0))))
+	var vcut := MarketEffects.vertice_branch_cut(c)   # REF-06: o Vértice disputa a freguesia de lá
+	if vcut > 0.0:
+		n = int(round(n * (1.0 - vcut)))
 	var mults: Dictionary = m.get("profiles", {})
 	# ECO-07: cada freguês traz uma lista de compras, como na banca principal (antes levava um
 	# único produto sorteado e a segunda banca dava prejuízo mesmo bem tocada). Só a fração da

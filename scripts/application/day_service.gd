@@ -45,6 +45,7 @@ static func _story_triggers(c: Campaign, m: int) -> void:
 		c.emit("STORY", {"id": "augusto_offer"})
 	if c.flags.get("augusto_choice", "") == "recusou" and not c.businesses.has("vertice") and c.day() >= int(c.cfg("vertice_arrival_day", 5)) and m >= 300:
 		CampaignFactory.add_vertice(c)
+		MarketEvents.radio(c, "Abriu na Vila Esperança o Hortifruti Vértice Express, do Grupo Vértice.")
 		c.emit("STORY", {"id": "vertice_opens"})
 
 
@@ -67,6 +68,7 @@ static func process_expiry(c: Campaign) -> void:
 static func start_day(c: Campaign) -> void:
 	_roll_weather(c)
 	_roll_economic_events(c)
+	MarketEvents.start_day(c)     # REF-05
 	StaffService.weekly(c)
 	_vertice_return(c)
 	StaffService.poach_check(c)   # REF-24
@@ -111,12 +113,16 @@ static func _roll_economic_events(c: Campaign) -> void:
 		if int(ev["until_day"]) >= c.day():
 			still.append(ev)
 		else:
-			for sid in c.suppliers:
-				var s: Supplier = c.suppliers[sid]
-				if s.sells(ev["product_id"]):
-					s.items[ev["product_id"]]["event_mult"] = 1.0
 			c.emit("ECONOMIC_EVENT_ENDED", ev)
+	var ended: Array = []
+	for ev in c.economic_events:
+		if not still.has(ev):
+			ended.append(ev)
 	c.economic_events = still
+	for ev in ended:   # REF-05: uma compra grande ainda ativa segura o preço daquele fornecedor
+		for sid in c.suppliers:
+			if (c.suppliers[sid] as Supplier).sells(ev["product_id"]):
+				MarketEvents.recompute_supplier(c, sid, ev["product_id"])
 	if c.day() >= 4 and c.economic_events.is_empty() and c.rng.randf() < 0.18:
 		var options := ["tomate", "alface", "banana", "cebola", "batata", "laranja"]
 		var pid: String = options[c.rng.randi_range(0, options.size() - 1)]
@@ -177,6 +183,7 @@ static func close_day(c: Campaign) -> Dictionary:
 			c.flags["goal_share"] = maxf(float(c.flags.get("goal_share", 0.0)), my_share)
 	c.emit("MARKET_SHARE_UPDATED", {"shares": shares, "total": total})
 	_vertice_pressure(c, shares, my_share)
+	VerticeDefense.close_day(c)   # REF-06
 	# Relatório do jogador, derivado do razão contábil
 	var dre := pb.ledger.income_statement(day_start, c.now + 1)
 	var report := {
@@ -200,6 +207,7 @@ static func close_day(c: Campaign) -> Dictionary:
 	for b in c.active_businesses():
 		CompetitorAI.evening(c, b)
 		b.reputation = lerpf(b.reputation, 50.0, 0.08)
+	MarketEvents.close_day(c)   # REF-05: gatilhos antes da reposição (compra grande deixa escasso)
 	for sid in c.suppliers:
 		(c.suppliers[sid] as Supplier).daily_restock(c.catalog, c.month(), c.rng)
 	c.flags["days_closed"] = int(c.flags.get("days_closed", 0)) + 1
@@ -255,22 +263,30 @@ static func _vertice_return(c: Campaign) -> void:
 		{"account": "caixa", "debit": 400000},
 		{"account": "capital", "credit": 400000},
 	], "abertura")
+	MarketEvents.radio(c, "O Grupo Vértice voltou à Vila Esperança como %s." % v.name)
 	c.emit("COMPETITOR_STRATEGY", {"business_id": v.id, "name": "Grupo Vértice", "stance": "retorno", "text": t["text"]})
 	c.emit("STORY", {"id": "vertice_returns", "tactic": t["name"]})
 
 
-## O Vértice desiste da feira quando a banca do jogador domina por 3 dias seguidos.
+## REF-06: o Vértice desiste por faixa de vitória. Cada dia vendendo mais que ele vale 1 ponto
+## com 35% da feira e 2 pontos com 45%; um dia fraco tira 1 ponto e abaixo de 25% zera.
+## Desiste ao juntar `vertice_quit_points` (3 no Normal, 4 no Difícil).
 static func _vertice_pressure(c: Campaign, shares: Dictionary, my_share: float) -> void:
 	var v := c.get_business("vertice")
 	if v == null or not v.active:
 		return
 	var streak := int(c.flags.get("vertice_streak", 0))
-	if my_share >= 0.35 and my_share > float(shares.get("vertice", 0.0)):
-		streak += 1
-	else:
+	var pts := VerticeDefense.pressure_points(my_share, float(shares.get("vertice", 0.0)))
+	if pts > 0:
+		streak += pts
+	elif my_share < 0.25:
 		streak = 0
+	else:
+		streak = maxi(0, streak - 1)
 	c.flags["vertice_streak"] = streak
-	if streak >= 3:
+	if streak >= int(c.cfg("vertice_quit_points", 3)):
+		VerticeDefense.note(c, "desistencia")
+		MarketEvents.radio(c, "O Grupo Vértice fechou a banca da Vila Esperança.")
 		v.active = false
 		c.flags["vertice_defeated"] = true
 		c.flags["vertice_defeats"] = int(c.flags.get("vertice_defeats", 0)) + 1

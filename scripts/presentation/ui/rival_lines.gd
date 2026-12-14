@@ -35,6 +35,8 @@ const LINES := {
 		"expansão": ["Ampliamos o mix. Mais categorias, mais share.", "Novas linhas de produto na Vila Esperança."],
 		"retorno": ["Eu disse que voltaria. Nova marca, nova estratégia.", "O Grupo Vértice não desiste de um mercado. Bom dia de novo."],
 		"rendicao": ["A operação não atingiu as metas. Por ora. Volto daqui a umas semanas.", "Vocês venceram esta rodada. O Grupo voltará."],
+		"defesa_corte": ["Reparei que você manda nesse produto. Vamos ver quanto tempo aguenta o nosso preço.", "Liderança de categoria se combate com preço. Promoção autorizada.", "O freguês é fiel até a segunda plaquinha mais barata."],
+		"defesa_expansao": ["Belo circuito o seu. O Vértice Express agora atende todas as feiras da região.", "Você cresceu, nós crescemos junto. Nos vemos nas outras feiras.", "Onde houver freguesia, haverá um Vértice."],
 	},
 }
 
@@ -86,6 +88,13 @@ static func active_tactics(c: Campaign) -> Array:
 	if v != null and not v.active and due >= 0 and c.day() < due:
 		var n := due - c.day()
 		out.append({"business_id": "vertice", "icon": "truck", "text": "Vértice fora da feira · volta em %d dia%s" % [n, "" if n == 1 else "s"]})
+	var cut: Dictionary = c.flags.get("vertice_cut", {})
+	if not cut.is_empty() and c.day() > int(cut["from_day"]) and c.day() <= int(cut["until_day"]):
+		var names: Array = []
+		for pid in cut["pids"]:
+			names.append(c.catalog.get_product(str(pid)).name)
+		var left2 := int(cut["until_day"]) - c.day() + 1
+		out.append({"business_id": "vertice", "icon": "tag", "text": "Vértice: −%d%% em %s · %d dia%s" % [int(round(float(cut["depth"]) * 100)), ", ".join(names), left2, "" if left2 == 1 else "s"]})
 	var poach: Dictionary = c.flags.get("poach", {})
 	if not poach.is_empty():
 		var e: Employee = c.employees.get(str(poach.get("employee_id", "")))

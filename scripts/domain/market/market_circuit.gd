@@ -37,6 +37,8 @@ static func today(c: Campaign) -> Dictionary:
 static func attends(c: Campaign, b: Business) -> bool:
 	if b.is_player():
 		return true
+	if b.id == "vertice" and c.flags.has("vertice_expanded"):   # REF-06: expandiu para o circuito
+		return true
 	var comp: Array = today(c).get("competitors", [])
 	return comp.is_empty() or comp.has(b.id)
 

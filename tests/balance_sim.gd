@@ -50,6 +50,14 @@ func _initialize() -> void:
 			print("  %-10s seed %d: faturamento %s | lucro %s | share médio %s | dívida %s (paga no dia %s) | %s | PL %s | pechinchas %d" % [
 				strategy, seed_value, Money.fmt(revenue), Money.fmt(profit), Money.pct(share / maxf(played, 1), 0),
 				Money.fmt(pb.ledger.balance("emprestimos")), str(paid_day) if paid_day > 0 else "—", ending, Money.fmt(pl), sim.haggles])
+			# REF-05/06: quantas vezes cada evento de mercado e cada defesa do Vértice disparou
+			var ev_txt := PackedStringArray()
+			for k in MarketEvents.KINDS:
+				ev_txt.append("%s %d" % [k, MarketEvents.count(c, k)])
+			var df_txt := PackedStringArray()
+			for k in VerticeDefense.KINDS:
+				df_txt.append("%s %d" % [k, VerticeDefense.count(c, k)])
+			print("      eventos: %s · Vértice: %s" % [", ".join(ev_txt), ", ".join(df_txt)])
 			csv.append("%s,%d,%d,%d,%d,%.4f,%d,%d,%s,%s,%d,%d" % [strategy, seed_value, played, revenue, profit, share / maxf(played, 1),
 				pb.ledger.balance("emprestimos"), paid_day, str(bool(c.flags.get("chapter1_complete", false))), ending, pl, sim.haggles])
 	var f := FileAccess.open("user://balanceamento_%s.csv" % difficulty, FileAccess.WRITE)

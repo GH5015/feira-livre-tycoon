@@ -98,6 +98,7 @@ func choose(c: Campaign, stalls: Array) -> Dictionary:
 		return {}
 	for pid in wanted():
 		var options: Array = []
+		var anyone := false   # REF-05: alguma banca da feira tem o produto?
 		for st in stalls:
 			var b: Business = st["business"]
 			if b == null or not b.active or (tried.get(pid, []) as Array).has(b.id):
@@ -106,7 +107,10 @@ func choose(c: Campaign, stalls: Array) -> Dictionary:
 			if not ev.has("utility"):
 				if str(ev.get("reason", "")) == "sem oferta":
 					_note_missed(c, b, pid, "falta")
+				else:
+					anyone = true
 				continue
+			anyone = true
 			# Na escolha vale a chance esperada de topar o preço (o sorteio é no balcão).
 			var p := float(ev.get("p_buy", 1.0))
 			if p < 0.01 and int(ev["haggle_price"]) < 0:
@@ -114,6 +118,8 @@ func choose(c: Campaign, stalls: Array) -> Dictionary:
 				continue
 			options.append({"u": float(ev["utility"]) - (1.0 - p) * 0.15, "bid": b.id})
 		if options.is_empty():
+			if not anyone and tried.get(pid, []).is_empty():
+				MarketEvents.note_unmet(c, pid)
 			(shopper["done"] as Array).append(pid)   # desistiu deste item
 			continue
 		business_id = _pick(options)

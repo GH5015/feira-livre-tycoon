@@ -860,6 +860,10 @@ func _on_game_event(type: String, data: Dictionary) -> void:
 					if choice != "pensar":
 						StaffService.answer_poach(Game.campaign, choice)
 						Game.flush()})
+		"VERTICE_DEFENSE":   # REF-06
+			_rival_toast("vertice", "defesa_" + str(data.get("kind", "")), str(data.get("text", "")))
+		"MARKET_EVENT":   # REF-05
+			_toast("Rádio da feira: %s" % data.get("text", ""), "info" if str(data.get("kind", "")) == "procura" else "warn")
 		"STAFF_POACH_RESOLVED":
 			_toast("%s: \u201c%s\u201d" % [data.get("name", ""), data.get("line", "")], "ok" if data.get("stays", false) else "warn")
 			_refresh_tracker()

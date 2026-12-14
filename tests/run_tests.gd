@@ -16,7 +16,7 @@ func _initialize() -> void:
 		"test_market_share", "test_demand_reacts_to_price", "test_ai_restocks_and_prices",
 		"test_freight_delivery_arrives", "test_day_close_report", "test_save_load_roundtrip",
 		"test_simulated_week", "test_debt_payment_and_quests", "test_epilogue_and_vertice_retreat", "test_ai_invests_and_price_war",
-		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty", "test_no_arbitrage", "test_ai_fair_share", "test_branch_economy", "test_phase4", "test_customer_lines", "test_price_field_and_ui_target", "test_tutorial_chapters", "test_rival_arc", "test_vertice_poach", "test_reputation_axes", "test_why_bar", "test_pending",
+		"test_tutorial_flow", "test_shopper_without_budget", "test_data_validator", "test_ledger_compaction", "test_save_fuzz", "test_chapter_outcomes", "test_finance_costs", "test_price_suggestion", "test_staff", "test_credit", "test_circuit", "test_expansion", "test_ambition", "test_difficulty", "test_no_arbitrage", "test_ai_fair_share", "test_branch_economy", "test_phase4", "test_customer_lines", "test_price_field_and_ui_target", "test_tutorial_chapters", "test_rival_arc", "test_vertice_poach", "test_reputation_axes", "test_why_bar", "test_pending", "test_market_events", "test_vertice_defenses",
 	]
 	for t in tests:
 		_current = t
@@ -344,12 +344,14 @@ func test_epilogue_and_vertice_retreat() -> void:
 	for id in QuestService.EPILOGUE:
 		check(QuestService.is_active(c, id), "epílogo ativo: " + id)
 	var vertice := c.get_business("vertice")
-	for i in range(3):
+	# REF-06: domínio forte (≥45%) vale 2 pontos por dia; com 3 pontos ele desiste no 2º dia
+	for i in range(2):
 		check(vertice.active, "Vértice ainda ativo antes do dia %d" % (i + 1))
 		SaleService.sell(c, pb.id, "cebola", 1, 600)
 		c.now = Clock.day_start(c.day()) + 800
 		DayService.close_day(c)
-	check(not vertice.active, "Vértice desistiu após 3 dias de domínio")
+	check(not vertice.active, "Vértice desistiu após 2 dias de domínio forte")
+	check(VerticeDefense.count(c, "desistencia") == 1, "desistência contada")
 	QuestService.check(c)
 	check(QuestService.is_done(c, "q_vertice"), "missão Fora, Vértice! concluída")
 	check(consistent(c), "consistente após a retirada")
@@ -1265,6 +1267,150 @@ func test_pending() -> void:
 	check(PendingService.stock_level(pb) >= 0, "nível do caixote calculado")
 	pb.display.clear()
 	check(PendingService.stock_level(pb) == 2, "banca sem nada exposto: caixote vazio")
+
+
+func test_market_events() -> void:
+	# REF-05: cada evento nasce do gatilho, tem efeito e acaba
+	var c := new_campaign(2901)
+	var pb := c.player_business()
+	CampaignFactory.add_vertice(c)
+	var here := str(MarketCircuit.today(c)["id"])
+	check(MarketEffects.demand_mult(c, "abacaxi") == 1.0 and MarketEffects.ref_mult(c, "tomate") == 1.0, "sem evento, multiplicadores neutros")
+	# procura reprimida: 3 feiras com freguês sem achar abacaxi em banca nenhuma
+	for i in range(3):
+		for k in range(MarketEvents.PROCURA_MIN_UNMET):
+			MarketEvents.note_unmet(c, "abacaxi")
+		MarketEvents.close_day(c)
+	check(MarketEvents.count(c, "procura") == 1, "procura reprimida disparou")
+	c.now += 1440
+	while str(MarketCircuit.today(c)["id"]) != here:   # o efeito vale na mesma feira
+		check(MarketEffects.demand_mult(c, "abacaxi") == 1.0, "procura não vale em outra feira")
+		c.now += 1440
+	check(MarketEffects.demand_mult(c, "abacaxi") > 1.0, "abacaxi com procura extra no dia seguinte")
+	var prof: CustomerProfile = c.profiles[0]
+	var hits := [0, 0]
+	for on in [0, 1]:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 77
+		if on == 0:
+			(MarketEvents.state(c)["events"] as Array)[0]["mult"] = 1.0
+		else:
+			(MarketEvents.state(c)["events"] as Array)[0]["mult"] = MarketEvents.PROCURA_MULT
+		for k in range(400):
+			if (DemandModel.make_shopper(c, prof, rng)["list"] as Array).has("abacaxi"):
+				hits[on] += 1
+	check(hits[1] > hits[0], "mais listas de compras com abacaxi durante a procura (%d > %d)" % [hits[1], hits[0]])
+	c.now += 1440 * MarketEvents.PROCURA_DAYS
+	MarketEvents.start_day(c)
+	check(MarketEffects.demand_mult(c, "abacaxi") == 1.0, "procura acabou")
+	# compra grande na CEASA
+	var s: Supplier = c.get_supplier("tonhao")
+	var pid := "tomate"
+	var cap := int(s.items[pid]["capacity"])
+	MarketEvents.note_bought(c, "tonhao", pid, maxi(MarketEvents.BULK_MIN_PACKS, int(cap * 0.5) + 1))
+	var before := s.pack_price(c.catalog.get_product(pid), c.month(), pb.id, c.day())
+	MarketEvents.close_day(c)
+	check(MarketEvents.count(c, "compra_grande") == 1 and is_equal_approx(float(s.items[pid]["event_mult"]), MarketEvents.BULK_MULT), "compra grande encarece o fornecedor")
+	check(s.pack_price(c.catalog.get_product(pid), c.month(), pb.id, c.day()) > before, "caixa mais cara depois da compra grande")
+	c.now += 1440
+	MarketEvents.start_day(c)
+	check(float(s.items[pid]["event_mult"]) > 1.0, "ainda caro no dia seguinte")
+	c.now += 1440
+	MarketEvents.start_day(c)
+	check(float(s.items[pid]["event_mult"]) == 1.0, "preço do fornecedor volta ao normal")
+	MarketEvents.note_bought(c, "tonhao", pid, 1)
+	MarketEvents.close_day(c)
+	check(MarketEvents.count(c, "compra_grande") == 1, "compra pequena não dispara")
+	# saturação: 4 bancas com tomate e sobrando mais da metade
+	var n := 0
+	for b in c.active_businesses():
+		b.is_open = true
+		if not b.display.has("tomate"):
+			b.display.append("tomate")
+		if b.inventory.qty("tomate", "banca") <= 0:
+			b.inventory.add_lot(InventoryLot.create(c.new_id("lot"), "tomate", 20, "tonhao", c.now, 50000, 0.9, "banca"), 1000)
+		b.day_stats["sold_units"] = {"tomate": 1}
+		n += 1
+	if n >= MarketEvents.SAT_STALLS:
+		MarketEvents.close_day(c)
+		check(MarketEvents.count(c, "saturacao") == 1, "saturação disparou com %d bancas" % n)
+		var sat_market := str(MarketCircuit.today(c)["id"])
+		c.now += 1440
+		while str(MarketCircuit.today(c)["id"]) != sat_market:
+			c.now += 1440
+		check(c.day() <= int((MarketEvents.state(c)["events"] as Array)[-1]["until_day"]), "a feira volta dentro do prazo da saturação")
+		check(MarketEffects.ref_mult(c, "tomate") < 1.0, "freguês espera tomate mais barato")
+		pb.prices["tomate"] = c.reference_price("tomate")
+		var sh := DemandModel.typical_shopper(c.profiles[0])
+		var with_sat := DemandModel.utility_parts(c, sh, pb, "tomate")
+		(MarketEvents.state(c)["events"] as Array)[-1]["mult"] = 1.0
+		var without := DemandModel.utility_parts(c, sh, pb, "tomate")
+		check(not with_sat.is_empty() and float(with_sat.get("preco", 0)) < float(without.get("preco", 0)), "saturação pesa no preço da decisão")
+	else:
+		check(false, "precisa de 4 bancas para o teste de saturação (tem %d)" % n)
+	check(MarketEvents.radio_list(c).size() >= 3, "rádio da feira guardou as notícias")
+	var c2 := Campaign.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())), c.catalog, c.config, c.profiles)
+	check(MarketEvents.count(c2, "procura") == 1 and not MarketEvents.radio_list(c2).is_empty(), "eventos e rádio sobrevivem ao save")
+
+
+func test_vertice_defenses() -> void:
+	# REF-06: corte de preço, expansão e intensidade pela dificuldade
+	var c := new_campaign(3001)
+	var pb := c.player_business()
+	CampaignFactory.add_vertice(c)
+	var v := c.get_business("vertice")
+	v.is_open = true
+	var pid := ""
+	for p in v.inventory.all_products():
+		if v.inventory.avg_cost(p) > 0:
+			pid = p
+			break
+	check(pid != "", "Vértice tem mercadoria")
+	pb.day_stats["sold_units"] = {pid: 30, "cebola": 10, "alho": 5, "feijao": 2}
+	v.day_stats["sold_units"] = {pid: 6}
+	check(VerticeDefense.dominated(c) == pid, "jogador domina %s" % pid)
+	CompetitorAI.reprice(c, v)
+	v.ai["aggressiveness"] = 0.0   # sem sorteio de reação aos rivais neste teste
+	CompetitorAI.reprice(c, v)
+	var normal_price := int(v.prices[pid])
+	VerticeDefense.close_day(c)
+	var cut: Dictionary = c.flags.get("vertice_cut", {})
+	check(VerticeDefense.count(c, "corte") == 1 and (cut["pids"] as Array).size() == 3 and (cut["pids"] as Array)[0] == pid, "corte nos 3 mais vendidos do jogador")
+	check(is_equal_approx(float(cut["depth"]), 0.15) and int(cut["until_day"]) - int(cut["from_day"]) == 3, "Normal: 15% por 3 dias")
+	CompetitorAI.reprice(c, v)
+	check(int(v.prices[pid]) == normal_price, "o corte começa no dia seguinte")
+	c.now += 1440
+	CompetitorAI.reprice(c, v)
+	check(int(v.prices[pid]) < normal_price and int(v.prices[pid]) >= Money.round_to(int(v.inventory.avg_cost(pid)), 10), "Vértice baixou %s (%s → %s), sem vender abaixo do custo" % [pid, Money.fmt(normal_price), Money.fmt(int(v.prices[pid]))])
+	check(not RivalLines.active_tactics(c).filter(func(t: Dictionary) -> bool: return str(t["text"]).begins_with("Vértice: −")).is_empty(), "HUD mostra o corte com os dias")
+	VerticeDefense.close_day(c)
+	check(VerticeDefense.count(c, "corte") == 1, "sem novo corte enquanto o atual vale")
+	c.now += 1440 * 3
+	CompetitorAI.reprice(c, v)
+	check(int(v.prices[pid]) == normal_price, "preço volta quando o corte acaba")
+	# expansão: segunda banca aberta
+	var conj := -1
+	for d in range(1, 8):
+		if str(MarketCircuit.for_day(d).get("id", "")) == "conjunto_operario":
+			conj = d
+			break
+	var saved_now := c.now
+	c.now = Clock.day_start(conj) + 300
+	check(not MarketCircuit.attends(c, v), "antes da expansão o Vértice não vai ao Conjunto Operário")
+	c.now = saved_now
+	pb.stats["branch"] = {"since": c.day()}
+	VerticeDefense.close_day(c)
+	check(VerticeDefense.count(c, "expansao") == 1 and c.flags.has("vertice_expanded"), "expansão disparou com a segunda banca")
+	c.now = Clock.day_start(conj) + 300
+	check(MarketCircuit.attends(c, v), "depois da expansão o Vértice vai a todas as feiras")
+	check(is_equal_approx(MarketEffects.vertice_branch_cut(c), 0.12), "Vértice leva 12% da freguesia da segunda banca no Normal")
+	# faixas de vitória
+	check(VerticeDefense.pressure_points(0.5, 0.2) == 2 and VerticeDefense.pressure_points(0.38, 0.2) == 1 and VerticeDefense.pressure_points(0.3, 0.2) == 0 and VerticeDefense.pressure_points(0.4, 0.45) == 0, "pontos por faixa de vitória")
+	var hard := CampaignFactory.create(c.catalog, c.config, c.profiles, 5, "dificil")
+	check(float(hard.cfg("vertice_cut_depth", 0)) > 0.15 and int(hard.cfg("vertice_quit_points", 0)) == 4, "Difícil: corte maior e mais pontos para desistir")
+	var easy := CampaignFactory.create(c.catalog, c.config, c.profiles, 5, "tranquilo")
+	check(float(easy.cfg("vertice_cut_depth", 0)) < 0.15, "Tranquilo: corte menor")
+	check(RivalLines.line(c, "vertice", "defesa_corte") != "" and RivalLines.line(c, "vertice", "defesa_expansao") != "", "cada defesa tem fala do Augusto")
 
 
 func test_customer_lines() -> void:

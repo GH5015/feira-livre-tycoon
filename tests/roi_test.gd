@@ -56,6 +56,13 @@ func _run(seed_value: int, bot: FeiraBot, days: Array) -> Dictionary:
 			sim.run_day()
 		if days.has(d):
 			out[d] = _pl(c)
+	# REF-05/06: eventos e defesas que dispararam nesta campanha
+	var parts := PackedStringArray()
+	for k in MarketEvents.KINDS:
+		parts.append("%s %d" % [k, MarketEvents.count(c, k)])
+	for k in VerticeDefense.KINDS:
+		parts.append("V.%s %d" % [k, VerticeDefense.count(c, k)])
+	out["eventos"] = ", ".join(parts)
 	return out
 
 
@@ -116,6 +123,7 @@ func _strategies(seeds: Array) -> void:
 		for strat in ["cauteloso", "investidor", "imprudente", "explorador"]:
 			r[strat] = _run(s, FeiraBot.new(strat), [60, 120])
 			print("  seed %d  %-11s  dia 60 %s  dia 120 %s" % [s, strat, Money.fmt(int(r[strat][60])), Money.fmt(int(r[strat][120]))])
+			print("      eventos: %s" % r[strat]["eventos"])
 		_check(int(r["investidor"][120]) > int(r["investidor"][60]), "seed %d: o investidor continua crescendo do dia 60 ao 120" % s)
 		_check(int(r["investidor"][120]) > int(r["cauteloso"][120]), "seed %d: investir bem rende mais que guardar dinheiro" % s)
 		_check(int(r["imprudente"][120]) < int(r["investidor"][120]), "seed %d: investir sem critério rende menos que investir bem" % s)

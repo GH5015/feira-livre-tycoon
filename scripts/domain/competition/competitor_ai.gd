@@ -58,7 +58,7 @@ static func morning(c: Campaign, b: Business) -> void:
 	var plans: Array = []
 	for p in c.catalog.all():
 		var pd: ProductDef = p
-		if not focus.has(pd.category):
+		if not focus.has(pd.category) and MarketEffects.vertice_cut(c, b, pd.id) <= 0.0:
 			continue
 		var sup := _best_supplier(c, b, pd, supplier_ids)
 		if sup == null:
@@ -141,7 +141,13 @@ static func reprice(c: Campaign, b: Business) -> void:
 		var rival := _lowest_rival_price(c, b, pid)
 		if rival > 0 and rival < price and c.rng.randf() < aggr:
 			price = maxi(Money.round_to(int(cost * 1.15), 10), rival - 10)
-		b.prices[pid] = maxi(price, Money.round_to(int(cost * 1.08), 10))
+		# REF-06: corte do Vértice nos produtos que o jogador domina (até o custo, não abaixo)
+		var floor_mk := 1.08
+		var depth := MarketEffects.vertice_cut(c, b, pid)
+		if depth > 0.0:
+			price = Money.round_to(int(price * (1.0 - depth)), 10)
+			floor_mk = 1.0
+		b.prices[pid] = maxi(price, Money.round_to(int(cost * floor_mk), 10))
 
 
 static func _lowest_rival_price(c: Campaign, b: Business, pid: String) -> int:
@@ -222,6 +228,7 @@ static func evening(c: Campaign, b: Business) -> void:
 	# Falência: sem caixa nem estoque para continuar
 	if b.cash() < 3000 and b.inventory.total_value() < 3000:
 		b.active = false
+		MarketEvents.radio(c, "%s fechou as portas por falência." % b.name)
 		c.emit("BUSINESS_CLOSED", {"business_id": b.id, "name": b.name, "reason": "falência"})
 
 

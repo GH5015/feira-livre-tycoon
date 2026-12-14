@@ -85,6 +85,11 @@ func _process(_delta: float) -> bool:
 			if frames == 450:
 				shot("05_financas")
 				main.ui.close_panel()
+				# REF-05: uma procura reprimida e notícias na rádio da feira
+				var st := MarketEvents.state(game.campaign)
+				MarketEvents._start(game.campaign, st, {"kind": "procura", "product_id": "abacaxi", "market_id": str(MarketCircuit.today(game.campaign)["id"]), "from_day": game.campaign.day(), "until_day": game.campaign.day() + 7, "mult": 1.6},
+					"Procura reprimida: ninguém vende abacaxi na Feira da Vila Esperança há 3 feiras e tem freguês procurando. Quem trouxer vende mais na próxima semana.")
+				MarketEvents.radio(game.campaign, "Abriu na Vila Esperança o Hortifruti Vértice Express, do Grupo Vértice.")
 				main.ui.open_panel("market", {})
 			if frames == 470:
 				shot("06_mercado")

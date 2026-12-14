@@ -14,7 +14,7 @@ const QUESTS := {
 	# Epílogo — liberado depois do Capítulo 1
 	"q_estrutura": {"title": "Banca de respeito", "desc": "Compre 4 melhorias para a banca (tecla B).", "next": [], "epilogue": true},
 	"q_patrimonio": {"title": "Pé-de-meia", "desc": "Chegue a R$ 3.000,00 de patrimônio líquido (caixa + estoque + equipamentos − dívidas).", "next": [], "epilogue": true},
-	"q_vertice": {"title": "Fora, Vértice!", "desc": "Venda mais que o Vértice Express e fique com 35% da feira por 3 dias seguidos. Eles vão desistir da Vila Esperança.", "next": [], "epilogue": true},
+	"q_vertice": {"title": "Fora, Vértice!", "desc": "Venda mais que o Vértice Express: cada dia com 35% da feira vale 1 ponto e com 45% vale 2. Um dia fraco tira 1 ponto; abaixo de 25% zera. Com 3 pontos (4 no Difícil) eles desistem da Vila Esperança.", "next": [], "epilogue": true},
 }
 
 const EPILOGUE := ["q_estrutura", "q_patrimonio", "q_vertice"]
